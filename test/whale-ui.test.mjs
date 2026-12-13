@@ -261,6 +261,30 @@ test('真实 Edge：右栏 420/600px 四页均无横向溢出', {
             await evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
           }
           measurements.push(JSON.parse(await evaluate(measure)));
+          if (index === 0) {
+            const timeline = JSON.parse(await evaluate(`(() => {
+              const summary = document.querySelector('.agy-timeline-tree-card');
+              const rows = [...document.querySelectorAll('.agy-timeline-task')];
+              const firstTitle = document.querySelector('.agy-timeline-task-title');
+              return JSON.stringify({
+                summary: summary?.textContent || '',
+                rows: rows.length,
+                cards: document.querySelectorAll('.agy-timeline-task.agy-handoff-item').length,
+                icons: document.querySelectorAll('.agy-timeline-task-status[aria-hidden="true"]').length,
+                tracks: document.querySelectorAll('.agy-timeline-task-progress-track[role="progressbar"]').length,
+                flat: rows.every(row => getComputedStyle(row).borderRadius === '0px'),
+                wrap: firstTitle ? getComputedStyle(firstTitle).overflowWrap : '',
+              });
+            })()`));
+            assert.equal(timeline.rows, 9, `${width}px overview renders every fixture task`);
+            assert.equal(timeline.cards, 0, `${width}px tasks no longer reuse large handoff cards`);
+            assert.equal(timeline.icons, 9, `${width}px every task has a decorative status icon`);
+            assert.equal(timeline.tracks, 9, `${width}px every task exposes its own progressbar`);
+            assert.equal(timeline.flat, true, `${width}px task rows stay flat`);
+            assert.equal(timeline.wrap, 'anywhere', `${width}px long titles retain emergency wrapping`);
+            assert.doesNotMatch(timeline.summary, /%/, `${width}px summary has no invented overall percentage`);
+            assert.match(timeline.summary, /9\/14/, `${width}px summary retains raw leaf units`);
+          }
         }
       },
     });

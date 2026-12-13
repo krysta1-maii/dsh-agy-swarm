@@ -1318,7 +1318,7 @@ test('overview mounts the real Timeline projection only on overview and task but
     { id: 'tree-live', title: 'Live tree', tasks: [
       { id: 'root', parent: null, title: 'Parent task', status: 'active', done: [0, 1] },
       { id: 'done', parent: 'root', title: 'Done child', status: 'done', done: [1, 1] },
-      { id: 'next', parent: 'root', title: 'Next child', status: 'pending', done: [0, 1] },
+      { id: 'next', parent: 'root', title: 'Next child', status: 'pending', done: [0, 1], note: 'Waiting for review' },
       { id: 'retired', parent: null, title: 'Retired task', status: 'retired', done: [0, 1] },
     ] },
   ] }
@@ -1345,7 +1345,32 @@ test('overview mounts the real Timeline projection only on overview and task but
   assert.deepEqual(opened, [['session-A', 'tree-live', 'next']])
   const facts = ui.findAll(summary, node => node.props?.className === 'agy-handoff-facts').map(node => node.props.children.join(''))
   assert.ok(facts.includes('timeline.tree.progress'), 'the tree exposes its localized leaf-progress summary')
-  assert.ok(facts.includes('1/1'), 'the done child renders its actual done tuple from the projection')
+  const summaryCard = ui.findAll(summary, node => node.props?.className === 'agy-timeline-tree-card')[0]
+  const textOf = node => {
+    if (node === null || node === undefined || typeof node === 'boolean') return ''
+    if (typeof node === 'string' || typeof node === 'number') return String(node)
+    if (Array.isArray(node)) return node.map(textOf).join('')
+    return textOf(node.props?.children)
+  }
+  assert.ok(textOf(summaryCard).includes('1/2'), 'the summary uses only the raw leaf-unit ratio')
+  assert.doesNotMatch(textOf(summaryCard), /%/, 'the summary never invents an overall weighted percentage')
+  assert.equal(ui.findAll(summary, node => node.props?.className === 'agy-timeline-tree-open').length, 1,
+    'the native Timeline action stays right-aligned in the section title')
+  assert.equal(ui.findAll(summaryCard, node => node.props?.className === 'agy-timeline-tree-open').length, 0,
+    'the summary card contains progress facts only')
+  const taskRows = ui.findAll(summary, node => node.props?.className === 'agy-timeline-task')
+  assert.equal(taskRows.length, 3)
+  assert.ok(taskRows.every(node => node.props['data-status']), 'each flat row carries its semantic status color')
+  const statusIcons = ui.findAll(summary, node => node.props?.className === 'agy-timeline-task-status')
+  assert.equal(statusIcons.length, 3)
+  assert.ok(statusIcons.every(node => node.props['aria-hidden'] === true), 'decorative status icons stay hidden from assistive technology')
+  const percentages = ui.findAll(summary, node => node.props?.className === 'agy-timeline-task-percent').map(node => node.props.children.join(''))
+  assert.deepEqual(percentages, ['0.00%', '100.00%', '0.00%'], 'each row formats only its own raw done tuple')
+  const tracks = ui.findAll(summary, node => node.props?.className === 'agy-timeline-task-progress-track')
+  assert.equal(tracks.length, 3)
+  assert.ok(tracks.every(node => node.props.role === 'progressbar' && node.props['aria-valuemin'] === 0 && node.props['aria-valuemax'] === 100))
+  assert.equal(ui.findAll(summary, node => node.props?.className === 'agy-timeline-task-note' && node.props.children.includes('Waiting for review')).length, 1,
+    'the secondary line keeps the native task note beside its colored status')
 
   const empty = ui.render(ui.components.TimelineOverview, { useProjection: () => ({ trees: [] }), onOpen() {} }, true)
   assert.equal(ui.findAll(empty, node => node.type === 'p' && node.props.children.includes('timeline.tree.empty')).length, 1)
