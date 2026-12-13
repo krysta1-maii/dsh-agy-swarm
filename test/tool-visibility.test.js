@@ -2,16 +2,17 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { registerSwarmTools } from '../src/tools.js'
 
-function toolHarness(channel) {
+function toolHarness(channel, { available = [], isolated = false } = {}) {
   const root = { id: 'root', session: { header: {} } }
   const worker = { id: 'worker', session: { header: { origin: 'subagent' } } }
   const agents = new Map([[root.id, root], [worker.id, worker]])
   const entries = new Map()
-  let active = false, enabled = false, include, section, pending
+  let active = false, enabled = false, include, section, pending, guardFn
   const board = { id: 'round', phase: 'active', title: 'Test', objective: 'Test', posts: [], members: [] }
-  const located = agent => active ? { root, board, member: { role: agent === root ? 'coordinator' : 'worker', state: 'waiting' } } : undefined
+  const located = agent => active ? { root, board, member: { role: agent === root ? 'coordinator' : 'worker', state: 'waiting', isolated, checkout: undefined } } : undefined
   const ctx = {
-    agents, tools: { guard() {}, register(tool, { when }) { entries.set(tool.name, { tool, when }) } },
+    agents, tools: { guard(fn) { guardFn = fn }, register(tool, { when }) { entries.set(tool.name, { tool, when }) },
+      get(name) { return available.includes(name) ? { name } : undefined } },
     systemPrompt: { section(contribution) { section = contribution }, getSectionOrder() { return 10 } },
   }
   if (channel === 'alpha') ctx.tools.include = registry => { include = registry }
@@ -24,6 +25,7 @@ function toolHarness(channel) {
   registerSwarmTools(ctx, rt, { mode: { enabled: () => enabled }, auto: { waitForStart: agent => agent === root && pending } })
   return { root, worker, board, activate: () => { active = true }, enable: () => { enabled = true },
     waiting: promise => { pending = promise }, prompt: agent => section.text({ agent }),
+    guard: name => guardFn?.({ agent: root, name }),
     tool: (name, agent) => include ? include.get(name, agent) : entries.get(name)?.when({ agent }) && entries.get(name).tool,
     catalog: () => include ? include.getAll().map(t => t.name) : [...entries.keys()],
   }
@@ -66,4 +68,29 @@ test('aborting one tool releases its own wait without cancelling shared automati
   f.activate()
   pending.resolve({ board: f.board })
   assert.match(await other, /Test/)
+})
+
+test('isolated workers use whichever native worktree tool the host ships', () => {
+  for (const [available, expected] of [
+    [['enter_worktree'], 'enter_worktree'],
+    [['create_worktree'], 'create_worktree'],
+    [['enter_worktree', 'create_worktree'], 'enter_worktree'],
+  ]) {
+    const f = toolHarness('rc', { available, isolated: true })
+    f.enable()
+    f.activate()
+    assert.match(f.prompt(f.worker), new RegExp(`First call ${expected} to create or enter your isolated checkout`))
+    assert.equal(f.guard('swarm_report'), `Create or enter your assigned worktree with ${expected} first.`)
+    assert.equal(f.guard(expected), undefined)
+  }
+})
+
+test('isolated assignments are rejected with an actionable message when no worktree tool exists', async () => {
+  const f = toolHarness('rc', { available: [] })
+  f.enable()
+  f.activate()
+  await assert.rejects(
+    f.tool('swarm_assign', f.root).execute({ workers: [{ name: 'w', brief: 'b', isolated: true, route: { provider: 'p', model: 'm' } }] },
+      { agent: f.root, signal: new AbortController().signal }),
+    /worktree bundle \(enter_worktree or create_worktree\)/)
 })

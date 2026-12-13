@@ -2,6 +2,13 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.8.15 · 2026-12-13 · 0.2.x 兼容线（`legacy` 通道）
+
+- **修 isolated worker 在 0.2.x 上开不了工。** `create_worktree` 在 DSH `0.2.2-rc.4` 并入 `enter_worktree`，旧代码仍按旧名探测，于是本包自己声明的 `0.2.2-rc.5` / `0.2.3-alpha.4` 上，`swarm_assign` 带 `isolated: true` 会直接报「Enable DSH's worktree bundle」而不肯开工。现在按宿主实际存在的名字探测（`enter_worktree` 优先，退回 `create_worktree`），工具描述、成员初始提示、`beforeCheckout` 白名单与 guard 文案都跟随解析结果。补两条单测覆盖「只有新名 / 只有旧名 / 两个都有 / 两个都没有」四种宿主。
+- **放宽 `engines.dsh`，下界有据可依。** 从两个精确版号 `0.2.2-rc.5 || 0.2.3-alpha.4` 改为 `^0.2.2-rc.2 || ^0.2.3-alpha.4`：worker 启动路径要调 `ctx.subagents.rootOf()` 与 `ctx.subagents.resolveName()`，逐个下发 `@deepseek-ai/dsh-subagent` 比对后确认这两处在 `0.2.2-rc.1` 不存在、`0.2.2-rc.2` 才出现（`dsh-session-projection` 的 `sessionProjections`、`dsh-tools` 的 `defineTool`、`dsh-session` 的 `appendPluginRecord` 在 rc.1 已经具备，不是卡点）。同步放宽四个 `@deepseek-ai/dsh-*` peer。
+- **发布位。** 本版只上 npm `legacy` dist-tag 与 GitHub `v0.8.15`（非 Latest），`latest` 仍是 0.9.0 的 0.3.x 线；两条线由 `engines.dsh` 互斥，装错会被拒绝加载而不是半残。
+- 验证：默认 312 项 283 通过 / 0 失败 / 29 项 Edge 条件跳过；真实 Edge 312/312/0/0。
+
 ## 0.8.14 · 2026-12-13 · 正式版
 
 - **文档修正（无运行时改动）。** README 的安装段落仍停在交付包时代的 0.8.7-rc.1 本地 tgz，改为 npm `@latest` 通用安装，并补上镜像滞后时的官方源写法；TESTING 的放行条件标题与安装命令去掉候选版号；ARCHITECTURE 的「适用版本」改成随 CHANGELOG 走的正式版表述。

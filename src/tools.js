@@ -23,6 +23,9 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
     if (found?.board.phase === 'active') return found.member.state !== 'killed' && roles.includes(found.member.role)
     return firstStep.has(name) && agent.session.header.origin !== 'subagent' && mode?.enabled(agent.session) === true
   }
+  // DSH merged create_worktree into enter_worktree at 0.2.2-rc.4; older hosts only ship the old name.
+  const worktreeTools = ['enter_worktree', 'create_worktree']
+  const worktreeTool = agent => worktreeTools.find(name => ctx.tools.get?.(name, agent))
   function register(name, description, roles, parameters, execute) {
     const tool = defineTool({ name, description, parameters, output,
       async execute(args, exec) {
@@ -49,14 +52,14 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
         displayName: string('Optional human label shown in the UI, e.g. 文档发布. Does not affect @mentions.'),
         brief: string('Self-contained task, allowed scope, exclusions and acceptance criteria.', true),
         group: string('Optional shared handle, e.g. fixes.'), cwd: string('Optional existing checkout directory.'),
-        isolated: { type: 'boolean', description: 'Have this worker create and enter a dedicated Git worktree with the native create_worktree tool before working.' },
+        isolated: { type: 'boolean', description: 'Have this worker create or enter a dedicated Git worktree with the host’s native worktree tool (enter_worktree, or create_worktree before DSH 0.2.2-rc.4) before working.' },
         route,
       } } },
       verifier_route: { ...route, description: 'Optional authorized DSH provider/model for independent verification.' },
       verifier_display_name: string('Optional human label for the auto-assigned verifier, e.g. 体验验收. Defaults to "验收 · <first worker label>". Does not affect @mentions.'),
     }, async (args, { root, board }, signal) => {
-      if (args.workers.some(w => w.isolated) && !ctx.tools.get('create_worktree', root)) {
-        throw new Error('Enable DSH’s worktree bundle or assign an existing isolated checkout with cwd.')
+      if (args.workers.some(w => w.isolated) && !worktreeTool(root)) {
+        throw new Error('Enable DSH’s worktree bundle (enter_worktree or create_worktree) or assign an existing isolated checkout with cwd.')
       }
       const routes = [args.verifier_route, ...args.workers.map(w => w.route)].filter(Boolean)
       const unique = new Map(routes.map(r => [JSON.stringify([r.provider, r.model, r.reasoningEffort]), r]))
@@ -149,18 +152,18 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
         ? 'Own only your assigned scope. Submit artifacts and checks with swarm_report. If a verifier requests changes, fix the issue and submit a new report.'
         : 'Independently inspect each assigned report. Read actual artifacts, reproduce checks and send swarm_review with its exact post number. Use changes for defects and pass only for evidence you verified.'
       const setup = f.member.isolated && !f.member.checkout
-        ? ' First call create_worktree to enter your isolated checkout. If unavailable, tell @coordinator on the board.' : ''
+        ? ` First call ${worktreeTool(f.root) ?? 'enter_worktree'} to create or enter your isolated checkout. If unavailable, tell @coordinator on the board.` : ''
       return `You are @${f.member.name}, a Whale Pod ${f.member.role}.${setup} ${job} Use swarm_board to read public briefs and swarm_post for coordination. End the turn when waiting. A mention opens the next turn in this same conversation.`
     } })
 
   // Team members have one public communication channel. Host user messaging stays available.
   const bypass = new Set(['send_message', 'subagent', 'subagent_fork', 'wait_agent', 'interrupt_agent'])
-  const beforeCheckout = new Set(['create_worktree', 'swarm_board', 'swarm_post', 'run_code'])
+  const beforeCheckout = new Set([...worktreeTools, 'swarm_board', 'swarm_post', 'run_code'])
   ctx.tools.guard(exec => {
     const f = rt.locate(exec.agent)
     if (f?.board.phase !== 'active' || f.member.state === 'killed') return
     if (f.member.isolated && !f.member.checkout && !beforeCheckout.has(exec.name))
-      return 'Create and enter your assigned worktree with create_worktree first.'
+      return `Create or enter your assigned worktree with ${worktreeTool(f.root) ?? 'enter_worktree'} first.`
     if (bypass.has(exec.name))
       return 'Use the Whale Pod board for delegation and messages. End the turn when waiting for a mention.'
   })
