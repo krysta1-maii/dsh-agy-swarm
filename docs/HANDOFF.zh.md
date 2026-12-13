@@ -47,7 +47,7 @@
 
 用真实鲸群（4 worker + 独立 verifier）对 0.8.15 做交叉验收时踩出来的，全部有复现，不是推测：
 
-1. **`brief` 要在 `swarm_assign` 那一刻写对，`revise` 只该发给已经 waiting 的成员。** `revise` 命中正在 running 的成员时，它会看到新 brief 但按新 brief 交付必被拒——`board.js:249` 只改 `briefNo` 不推进 `cursor`，而 `board.js:293` 要求 `briefNo === currentBrief && worker.cursor >= briefNo`，`runtime.js:337` 又明确不为 running 的回合推进 cursor。代价是**白丢一轮**。计数要分清机制：**有据可查的拒收是 2 例**（`#27` reviewer-8、`#30` tester-6，报错原文均为「Submit against the numbered brief you received…」）；另 1 名（developer-2）是「主动上报基线矛盾（`#16`）→ 等 `#17` → 以 `brief: 17` 一次交付成功」，属于等指令，不是被拒——两者不要混计。
+1. **`brief` 要在 `swarm_assign` 那一刻写对，`revise` 只该发给已经 waiting 的成员。** `revise` 命中正在 running 的成员时，它会看到新 brief 但按新 brief 交付必被拒——`board.js:249` 只改 `briefNo` 不推进 `cursor`，而 `board.js:293` 要求 `briefNo === currentBrief && worker.cursor >= briefNo`，`runtime.js:337` 又明确不为 running 的回合推进 cursor。代价是**白丢一轮**。计数要分清机制：**有据可查的 cursor 拒收是 2 例**（`#27` reviewer-8、`#30` tester-6，报错原文均为「Submit against the numbered brief you received…」）；另 1 名（developer-2）是「主动上报基线矛盾（`#16`）→ 等 `#17` 到达 → 在 `brief: 17` 下提交 `#41` 时未被 cursor 拒收」，属**等指令**而不是被拒——`#41` 当时确实提交成功，后来因「未 push」表述被判 changes、`#47` 才通过，那是另一条（见 lesson 3），两者不要混计。
 2. **`isolated: true` 必须同时给 `cwd`。** `enter_worktree` 吃的是**会话 cwd**，而 `cwd` 只在 `swarm_assign` 时注入（`runtime.js:364`）、`revise` 无法补。指派漏了它就只能在轮外人工重启；轮内表现为「建不出 checkout → 交付被 guard 与 `board.js:284` 双层拦掉，但仍能公开上报卡点」。
 3. **成员交稿后不要动远端。** 一次事后 `git push` 会让报告里「未 push/publish」这种当时为真的陈述变成假，而报告作者无权解释、也无人知情。
 4. **判的是文档状态，不是作者动机。** 交付后被外部因素改变的声明，应判 `changes` 让记录保持准确（而非改判 `pass` 掩盖），但重交只改文字**不计返工**；归属写在同线程的公开帖里。
