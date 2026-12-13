@@ -72,6 +72,8 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
       rt.validateAssignments(current, delta)
       await rt.publish(root, board.id, delta)
       return 'Assigned ' + delta.add.map(m => '@' + m.name).join(', ') + '. End the turn while waiting for mentions.'
+        + (args.workers.some(w => w.isolated && !w.cwd)
+          ? ' Isolated worktrees are based on the session cwd. If the session cwd is not a Git repository, reassign with cwd=<checkout path>.' : '')
     })
 
   register('swarm_board', 'Read the public roster, review status and ordered posts. Use after to continue a page.',
@@ -160,7 +162,7 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
     const f = rt.locate(exec.agent)
     if (f?.board.phase !== 'active' || f.member.state === 'killed') return
     if (f.member.isolated && !f.member.checkout && !beforeCheckout.has(exec.name))
-      return 'Create or enter your assigned worktree with enter_worktree first.'
+      return 'Create or enter your assigned worktree with enter_worktree first. Isolated worktrees are based on the session cwd; if the current session cwd is not a Git repository, report this to @coordinator and request reassignment with cwd=<checkout path>.'
     if (bypass.has(exec.name))
       return 'Use the Whale Pod board for delegation and messages. End the turn when waiting for a mention.'
   })

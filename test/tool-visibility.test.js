@@ -3,19 +3,25 @@ import test from 'node:test'
 import { registerSwarmTools } from '../src/tools.js'
 
 function toolHarness(channel) {
-  const root = { id: 'root', session: { header: {} } }
+  const root = { id: 'root', session: { header: {} }, model: { current: () => undefined } }
   const worker = { id: 'worker', session: { header: { origin: 'subagent' } } }
   const agents = new Map([[root.id, root], [worker.id, worker]])
   const entries = new Map()
-  let active = false, enabled = false, include, section, pending
+  let active = false, enabled = false, include, section, pending, guard, worktreeTool = false, workerFields = {}
   const board = { id: 'round', phase: 'active', title: 'Test', objective: 'Test', posts: [], members: [] }
-  const located = agent => active ? { root, board, member: { role: agent === root ? 'coordinator' : 'worker', state: 'waiting' } } : undefined
+  const located = agent => active ? { root, board, member: { role: agent === root ? 'coordinator' : 'worker', state: 'waiting',
+    ...(agent === worker ? workerFields : {}) } } : undefined
   const ctx = {
-    agents, tools: { guard() {}, register(tool, { when }) { entries.set(tool.name, { tool, when }) } },
+    agents, tools: {
+      guard(callback) { guard = callback },
+      get(name) { return name === 'enter_worktree' && worktreeTool ? {} : undefined },
+      register(tool, { when }) { entries.set(tool.name, { tool, when }) },
+    },
     systemPrompt: { section(contribution) { section = contribution }, getSectionOrder() { return 10 } },
   }
   if (channel === 'alpha') ctx.tools.include = registry => { include = registry }
   const rt = { locate: located, roundNote: () => '', current: (_, id) => active && board.id === id ? board : undefined,
+    async validateRoute() {}, validateAssignments() {}, async publish() {},
     require(agent, roles) {
       const found = located(agent)
       if (!found || !roles.includes(found.member.role)) throw Error('Role unavailable')
@@ -24,6 +30,8 @@ function toolHarness(channel) {
   registerSwarmTools(ctx, rt, { mode: { enabled: () => enabled }, auto: { waitForStart: agent => agent === root && pending } })
   return { root, worker, board, activate: () => { active = true }, enable: () => { enabled = true },
     waiting: promise => { pending = promise }, prompt: agent => section.text({ agent }),
+    setWorktreeTool: value => { worktreeTool = value }, isolateWorker: () => { workerFields = { isolated: true, checkout: null } },
+    guard: (name, agent) => guard?.({ name, agent }),
     tool: (name, agent) => include ? include.get(name, agent) : entries.get(name)?.when({ agent }) && entries.get(name).tool,
     catalog: () => include ? include.getAll().map(t => t.name) : [...entries.keys()],
   }
@@ -66,4 +74,36 @@ test('aborting one tool releases its own wait without cancelling shared automati
   f.activate()
   pending.resolve({ board: f.board })
   assert.match(await other, /Test/)
+})
+
+test('isolated assignment without cwd explains session cwd recovery when the worktree tool exists', async () => {
+  const f = toolHarness('rc')
+  f.enable()
+  f.activate()
+  f.setWorktreeTool(true)
+  const result = await f.tool('swarm_assign', f.root).execute({
+    workers: [{ name: 'isolated', brief: 'Test isolated assignment.', isolated: true }],
+  }, { agent: f.root, signal: new AbortController().signal })
+  assert.match(result, /Isolated worktrees are based on the session cwd/)
+  assert.match(result, /reassign with cwd=<checkout path>/)
+})
+
+test('isolated assignment without the worktree tool keeps the existing error', async () => {
+  const f = toolHarness('rc')
+  f.enable()
+  f.activate()
+  await assert.rejects(f.tool('swarm_assign', f.root).execute({
+    workers: [{ name: 'isolated', brief: 'Test isolated assignment.', isolated: true }],
+  }, { agent: f.root, signal: new AbortController().signal }), {
+    message: 'Enable DSH’s worktree bundle or assign an existing isolated checkout with cwd.',
+  })
+})
+
+test('isolated checkout guard explains the session cwd cause and recovery', () => {
+  const f = toolHarness('rc')
+  f.activate()
+  f.isolateWorker()
+  const message = f.guard('swarm_report', f.worker)
+  assert.match(message, /Isolated worktrees are based on the session cwd/)
+  assert.match(message, /report this to @coordinator and request reassignment with cwd=<checkout path>/)
 })
