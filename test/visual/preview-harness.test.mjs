@@ -266,7 +266,7 @@ test('real Edge session IA renders pixel avatars and opens discussion at latest'
   assert.deepEqual(result.metrics.session.tabs.map(tab => tab.text), ['概览', '讨论板15', '成员9', '关系图']);
   assert.equal(result.metrics.session.posts, 15);
   // 成员是模型立绘（SVG 位图），人类用户是中性人形，两者合计才是讨论板上的头像数。
-  assert.equal(result.metrics.session.avatars + result.metrics.session.userAvatars, 15);
+  assert.equal(result.metrics.session.avatars + result.metrics.session.roleAvatars, 15);
   assert.equal(result.metrics.session.scroll.atBottom, true, JSON.stringify(result.metrics.session));
   assert.equal(result.metrics.session.latestButton, false);
   // 吸顶的是包住页签行的 .agy-session-header，钉在宿主滚动盒的上沿（宿主页头下方）。

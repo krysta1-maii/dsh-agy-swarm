@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { AVATAR_BITMAPS, AVATAR_PALETTES, AVATAR_VARIANTS, avatarSeedOf, avatarSvg } from '../lib/avatar.js';
+import { AVATAR_BITMAPS, AVATAR_PALETTES, AVATAR_VARIANTS, avatarSeedOf, avatarSvg, monitorAvatarSvg, userAvatarSvg } from '../lib/avatar.js';
 
 const SEEDS = AVATAR_VARIANTS.map((_, index) => index);
 const MEMBER_SEEDS = SEEDS.slice(1);
@@ -130,6 +130,25 @@ test('种子：协调者固定 0 号，其余按名字稳定映射到 1..10', ()
 });
 
 // 上游头像是「一个模型一个角色」：成员应按 route.model 取角色，而不是碰运气按名字哈希。
+// 结构角色不是模型角色：监控者、人类用户都不该借用模型立绘。
+test('structural roles render neutral glyphs instead of model portraits', () => {
+  const eye = monitorAvatarSvg(64);
+  assert.ok(eye.includes('agy-avatar-monitor-svg'));
+  assert.equal(eye.includes('data:image/webp'), false, 'the monitor must not borrow a model portrait');
+  const stick = userAvatarSvg(64);
+  assert.ok(stick.includes('agy-avatar-user-svg'));
+  assert.equal(stick.includes('data:image/webp'), false);
+  // 两个中性图形彼此不同，也和 11 个模型角色都不同。
+  assert.notEqual(eye, stick);
+  for (let index = 0; index < AVATAR_VARIANTS.length; index += 1) {
+    assert.notEqual(eye, avatarSvg(index, { size: 64 }));
+    assert.notEqual(stick, avatarSvg(index, { size: 64 }));
+  }
+  // 尺寸跟随传入值，避免小图标被拉糊。
+  assert.ok(monitorAvatarSvg(32).includes('width="32"') && monitorAvatarSvg(32).includes('height="32"'));
+  assert.ok(userAvatarSvg(48).includes('width="48"'));
+})
+
 test('模型决定角色：同一模型总得到同一头像，且不受成员别名影响', () => {
   const cases = [
     ['moma/deepseek-latest-flash', 'deepseek'],
