@@ -2,9 +2,9 @@
 
 在两套各自可对话的 DSH 环境中分别验收 `0.2.2-rc.5` 和 `0.2.3-alpha.4`。下面列的是预期结果。请在实际运行后记录 DSH 版本、Node 版本、模型 ID、相关帖号和观察到的结果。
 
-## 0.8.7-rc.1 的异机放行条件
+## 当前正式版的异机放行条件
 
-本候选基于 0.8.6。RC 和 Alpha 均需从本次 tgz 重新验收。请为每个通道选择满足对应宿主 `engines.node` 的 Node 版本，记录 tgz 的 SHA-256，保留一份带有非默认规则、黑名单和旧会话的独立 profile。请同时更新宿主插件和 Web 资产。历史版本的实机结论只供对照。
+当前正式版为 0.8.13（安装用 `@tigaly/dsh-whale-pod@latest`，或本地 tgz）。RC 和 Alpha 均需从本次发布重新验收。请为每个通道选择满足对应宿主 `engines.node` 的 Node 版本，记录 tgz 的 SHA-256，保留一份带有非默认规则、黑名单和旧会话的独立 profile。请同时更新宿主插件和 Web 资产。历史版本的实机结论只供对照。
 
 ### 本轮重点
 
@@ -33,7 +33,8 @@
 
 ```sh
 dsh --profile swarm-acceptance --from-default-profile web --dump-config
-dsh plugin --profile swarm-acceptance add ./tigaly-dsh-whale-pod-0.8.7-rc.1.tgz
+dsh plugin --profile swarm-acceptance add @tigaly/dsh-whale-pod@latest
+# 或本地 tgz：add ./tigaly-dsh-whale-pod-<版本>.tgz
 dsh --profile swarm-acceptance --dump-config
 dsh --profile swarm-acceptance
 ```

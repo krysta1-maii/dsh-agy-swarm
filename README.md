@@ -6,18 +6,23 @@
 
 > 截图为真实客户端组件的离线预览（演示数据），不是示意图。
 
-## 安装本次候选版
+## 安装
 
-**0.8.7-rc.1** 基于 0.8.6，供异机验收。以下命令从交付包解压后的目录运行。请在测试机保留原 profile 备份，将候选 tgz 放在一个不会被清理的位置。源码检出也可先运行 `npm pack --ignore-scripts` 生成同名文件。
+从 npm 安装（推荐，永远拿最新正式版）：
 
 ```sh
-dsh plugin --profile desktop add ./tigaly-dsh-whale-pod-0.8.7-rc.1.tgz
-dsh --profile desktop --dump-config   # 应只有一条：id: agy-swarm / name: @tigaly/dsh-whale-pod
+dsh plugin --profile <profile> add @tigaly/dsh-whale-pod@latest
+dsh --profile <profile> --dump-config   # 应只有一条：id: agy-swarm / name: @tigaly/dsh-whale-pod
 ```
 
-装完**重启 DSH**（插件在进程启动时加载，刷新页面不够）。卸载使用 `dsh plugin --profile desktop remove @tigaly/dsh-whale-pod`。
+装完**重启 DSH**（插件在进程启动时加载，刷新页面不够）。卸载使用 `dsh plugin --profile <profile> remove @tigaly/dsh-whale-pod`。
 
-恢复投递需要候选版的宿主插件和 Web 资产同时生效。配置、旧板、真机验收与回退检查见 [异机验收](TESTING.md)。安装其他已发布版本时，按实际发布记录选择 `@tigaly/dsh-whale-pod@<版本>`，不要把本候选号当作已上架的版本。
+也可以装本地 tgz：在源码检出里 `npm pack --ignore-scripts`，再执行 `dsh plugin --profile <profile> add ./tigaly-dsh-whale-pod-<版本>.tgz`。
+
+> 本机默认 registry 若是华为镜像（只读、通常滞后一两个版本），可显式走官方源：
+> `dsh plugin --profile <profile> add @tigaly/dsh-whale-pod@latest --registry=https://registry.npmjs.org`
+
+恢复投递等工作需要宿主插件与 Web 资产**同时**更新；真机验收与回退检查见 [异机验收](TESTING.md)。
 
 > 别装错：npm 上的 `dsh-agy-swarm`（0.4.0）和 `dsh-whalepod`（0.6.1）都是无关项目。本插件唯一正确的包名是 `@tigaly/dsh-whale-pod`。
 
