@@ -31,6 +31,8 @@
 
 **维护规则**：新功能只进 `latest`。`legacy` 只在 0.2.x 真机报 bug 时打补丁，补丁从 `v0.8.14` 起分支做，别再往 `legacy` 线上加功能。
 
+**`origin/pod-dev-probe` 决定不合入**（`d857c66`，2026-12-13 演练产出）：那条分支给 `toolHarness` 补了「宿主没有 `ctx.tools.get` 时必须可读报错」的用例，实现与验收都通过，但没有并入主线——0.2.x 兼容线只是过渡版本，长期都会升级到 0.3.x，不值得为它改 master 的测试脚手架。要合入得先给 master 的 `toolHarness` 补 `available` / `isolated` 开关（那是 0.8.15 才加的），属一次独立改动 + 独立验证。
+
 ### 排查这类问题的顺序（下次直接照做）
 
 1. `plugin_manager list_bundles`：`error.code = incompatible-version` 时问题在**声明**，不在代码。
