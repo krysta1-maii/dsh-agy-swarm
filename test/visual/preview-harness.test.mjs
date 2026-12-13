@@ -151,11 +151,13 @@ async function browserHtml(mode = 'normal', timeoutMs = 15000, page = 'settings'
   const data = createPreviewData();
   mutate?.(data);
   const instrumented = instrumentClient(client).source;
-  const clientSource = exposeLegacy ? instrumented.replace(
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction }',
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction, LegacyBoard }',
-  ) : instrumented;
-  if (exposeLegacy) assert.match(clientSource, /CommandView, ModeRow, SidebarAction, SidebarMenuAction, LegacyBoard/);
+  // The production module does not export LegacyBoard; the legacy-grid preview needs it.
+  // Inject it before the closing brace instead of matching one exact component list, so
+  // adding a component to that return statement cannot silently turn this into a no-op.
+  const exportMarker = /\n(\s*)return \{ SettingsPage, [^}]*\}/;
+  const clientSource = exposeLegacy ? instrumented.replace(exportMarker, (whole, indent) =>
+    whole.replace(/\}$/, `, LegacyBoard }`).replace(/\n\s*return/, `\n${indent}return`)) : instrumented;
+  if (exposeLegacy) assert.match(clientSource, /return \{ SettingsPage, [^}]*\bLegacyBoard\b[^}]*\}/);
   return buildPreviewHtml({
     clientSource, reactSource, reactDomSource,
     data, page, locale: 'zh', mode, timeoutMs, constrainSession, sidePanel,
