@@ -43,6 +43,17 @@
 
 > **补线发布教训**：给旧宿主补的兼容版本号必然小于主线，`gh release create` 默认 `make_latest=true` 会把仓库首页的 Latest 抢走。补线一律加 `--latest=false`（`gh release edit vX --latest=false` 也可补救），并在 README 写清「latest 收哪些宿主、legacy 收哪些宿主」，别让用户去猜。
 
+### 编排与审计的六条教训（2026-12-13 全流程演练沉淀）
+
+用真实鲸群（4 worker + 独立 verifier）对 0.8.15 做交叉验收时踩出来的，全部有复现，不是推测：
+
+1. **`brief` 要在 `swarm_assign` 那一刻写对，`revise` 只该发给已经 waiting 的成员。** `revise` 命中正在 running 的成员时，它会看到新 brief 但按新 brief 交付必被拒——`board.js:249` 只改 `briefNo` 不推进 `cursor`，而 `board.js:293` 要求 `briefNo === currentBrief && worker.cursor >= briefNo`，`runtime.js:337` 又明确不为 running 的回合推进 cursor。代价是**白丢一轮**；本轮 3 名成员各中一次。
+2. **`isolated: true` 必须同时给 `cwd`。** `enter_worktree` 吃的是**会话 cwd**，而 `cwd` 只在 `swarm_assign` 时注入（`runtime.js:364`）、`revise` 无法补。指派漏了它就只能在轮外人工重启；轮内表现为「建不出 checkout → 交付被 guard 与 `board.js:284` 双层拦掉，但仍能公开上报卡点」。
+3. **成员交稿后不要动远端。** 一次事后 `git push` 会让报告里「未 push/publish」这种当时为真的陈述变成假，而报告作者无权解释、也无人知情。
+4. **判的是文档状态，不是作者动机。** 交付后被外部因素改变的声明，应判 `changes` 让记录保持准确（而非改判 `pass` 掩盖），但重交只改文字**不计返工**；归属写在同线程的公开帖里。
+5. **扫描器的盲区偏向「你最先想到的写法」。** 同一轮审计里 `from '<spec>'` 漏了 `await import('...')`、反斜杠路径漏了正斜杠路径。对策：先定概念再穷举写法（静态/动态导入、`require`/`createRequire`、正反斜杠、裸 token、`file:///`），并且**给扫描器做自检**——故意植入一条必定命中的样本，确认它能报出来，再拿它扫真实目标；否则「0 命中」只证明正则没匹配上。
+6. **跳过 ≠ 通过，数字一致 ≠ 真宿主验收。** 29 条 Edge 场景未开 `SWARM_PREVIEW_BROWSER_TEST=1` 时是 skipped；`312/283/0/29` 与 `312/312/0/0` 都属源码级结论，写「0.2.x 兼容已验证」是越界表述。
+
 ## 0.8.6 及更早版本的维护记录
 
 > **0.8.6 交接**　源码已基于 0.8.5 更新至 0.8.6（筛选栏统一控件规格、成员页头像跳子会话、关系图验收者与评审图例）。下方历史版本记录只用于对照，当前发布事实以 0.8.6 各行及实际回读为准；本版验证边界与异机步骤见 [TESTING.md](../TESTING.md)，源码部署步骤见第 4 节。

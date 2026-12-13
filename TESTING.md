@@ -132,7 +132,7 @@ npm test
 2. 未显式指定时，优先使用 `npm ci` 安装的本地锁定 devDependencies，普通离线回归不依赖某台机器的 DSH 目录。
 3. 本地包不存在时，自动探测项目相对 `.runtime/node_modules/@deepseek-ai/dsh/lib/bin.js` 与完整解包的 `app.asar.unpacked/dsh`；stock Desktop 的 native-only 解包目录不参与自动发现。
 
-显式路径不存在会给出可读错误，不再回退到 `N:/pi-tmp/dsh-asar` 等个人路径。`tools/release-check.mjs` 对未提供 runtime 的宿主通道标记 `SKIP`；离线测试则通过本地 devDependencies 正常运行，不会把缺失宿主静默伪装成通道通过。
+显式路径不存在会给出可读错误，不再回退到 `<asar-dir>` 之类的个人临时路径。`tools/release-check.mjs` 对未提供 runtime 的宿主通道标记 `SKIP`；离线测试则通过本地 devDependencies 正常运行，不会把缺失宿主静默伪装成通道通过。
 
 ### RC / Alpha 可复现矩阵
 

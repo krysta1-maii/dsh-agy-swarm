@@ -16,7 +16,7 @@
 
 - **修 isolated worker 在 0.2.x 上开不了工。** `create_worktree` 在 DSH `0.2.2-rc.4` 并入 `enter_worktree`，旧代码仍按旧名探测，于是本包自己声明的 `0.2.2-rc.5` / `0.2.3-alpha.4` 上，`swarm_assign` 带 `isolated: true` 会直接报“Enable DSH's worktree bundle”而不肯开工。现在按宿主实际存在的名字探测（`enter_worktree` 优先，退回 `create_worktree`），工具描述、成员初始提示、`beforeCheckout` 白名单与 guard 文案都跟随解析结果。补两条单测覆盖「只有新名 / 只有旧名 / 两个都有 / 两个都没有」四种宿主。
 - **放宽 `engines.dsh`，下界有据可依。** 从两个精确版号 `0.2.2-rc.5 || 0.2.3-alpha.4` 改为 `^0.2.2-rc.2 || ^0.2.3-alpha.4`：worker 启动路径要调 `ctx.subagents.rootOf()` 与 `ctx.subagents.resolveName()`，逐个下发 `@deepseek-ai/dsh-subagent` 比对后确认这两处在 `0.2.2-rc.1` 不存在、`0.2.2-rc.2` 才出现（`sessionProjections`、`defineTool`、`appendPluginRecord` 在 rc.1 已具备，不是卡点）。同步放宽四个 `@deepseek-ai/dsh-*` peer。
-- 验证：默认 312 项 283 通过 / 0 失败 / 29 项 Edge 条件跳过；真实 Edge 312/312/0/0；npm 回读 tarball 与本地逐字节一致（1,068,136 B，`sha256 c111d724…`）。
+- 验证：默认 312 项 283 通过 / 0 失败 / 29 项 Edge 条件跳过；真实 Edge 312/312/0/0；npm 回读 tarball 与本地逐字节一致（1,068,136 B，`sha256 c111d724…`）。**以上均为「源码级 + 离线 harness + 真实 Edge 渲染」的结果，不含 0.2.x 真宿主验收**；`legacy/0.2` 冻结在 `a6c170c`，后续补丁另起 `0.8.16`，不改写已发布提交。
 
 ## 0.8.14 · 2026-12-13 · 正式版
 
