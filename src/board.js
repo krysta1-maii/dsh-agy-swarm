@@ -294,7 +294,13 @@ export function report(board, worker, evidence, briefNo) {
     throw new Error('Submit against the numbered brief you received. Wait for the latest assignment, complete it, then pass its post number as brief.')
   }
   if (briefNo !== currentBrief) {
-    throw new Error(`Submitted numbered brief #${briefNo} is not current; current brief is #${currentBrief}. End this turn to receive it, complete it, then resubmit with brief: ${currentBrief}.`)
+    // An outdated reference only needs a corrected resubmit once the cursor has
+    // received the current brief; ending the turn is required solely while that
+    // brief is still undelivered.
+    const next = worker.cursor < currentBrief
+      ? `End this turn to receive it, complete it, then resubmit with brief: ${currentBrief}.`
+      : `Resubmit with brief: ${currentBrief}.`
+    throw new Error(`Submitted numbered brief #${briefNo} is not current; current brief is #${currentBrief}. ${next}`)
   }
   if (worker.cursor < briefNo) {
     throw new Error(`Submitted numbered brief #${briefNo} is current, but cursor #${worker.cursor} has not received it. End this turn to receive the latest brief #${currentBrief}, complete it, then resubmit with brief: ${currentBrief}.`)

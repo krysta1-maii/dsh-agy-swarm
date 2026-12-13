@@ -108,15 +108,29 @@ test('report rejection identifies stale, undelivered and invalid brief numbers',
     return failure.message
   }
 
-  assert.equal(rejection(original),
-    `Submitted numbered brief #${original} is not current; current brief is #${current}. End this turn to receive it, complete it, then resubmit with brief: ${current}.`)
-  assert.equal(rejection(current),
+  const stalePrefix = `Submitted numbered brief #${original} is not current; current brief is #${current}.`
+  // Delivered current brief: only the number is wrong, so the same turn can resubmit.
+  j.append({ update: [{ id: worker().id, cursor: current }] })
+  const staleDelivered = rejection(original)
+  assert.equal(staleDelivered, `${stalePrefix} Resubmit with brief: ${current}.`)
+  assert.doesNotMatch(staleDelivered, /End this turn/)
+
+  // The current brief is still undelivered, so both rejections must end the turn.
+  j.append({ update: [{ id: worker().id, cursor: original }] })
+  const undelivered = rejection(current)
+  assert.equal(undelivered,
     `Submitted numbered brief #${current} is current, but cursor #${original} has not received it. End this turn to receive the latest brief #${current}, complete it, then resubmit with brief: ${current}.`)
+  assert.match(undelivered, /End this turn/)
+  const staleUndelivered = rejection(original)
+  assert.equal(staleUndelivered, `${stalePrefix} End this turn to receive it, complete it, then resubmit with brief: ${current}.`)
+  assert.match(staleUndelivered, /End this turn/)
+
   const invalidMessage = 'Submit against the numbered brief you received. Wait for the latest assignment, complete it, then pass its post number as brief.'
   for (const invalid of [undefined, 0, -1, 1.5]) assert.equal(rejection(invalid), invalidMessage)
 
   j.append({ update: [{ id: worker().id, cursor: current }] })
-  assert.equal(j.append(report(j.board, worker(), 'replacement complete', current)).posts.at(-1).fact.briefNo, current)
+  j.append(report(j.board, worker(), 'replacement complete', current))
+  assert.equal(j.board.posts.at(-1).fact.briefNo, current)
 })
 
 test('retiring a verifier transfers pending reports to a new identity', () => {
