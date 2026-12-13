@@ -45,17 +45,21 @@
 
 > **补线发布教训**：给旧宿主补的兼容版本号必然小于主线，`gh release create` 默认 `make_latest=true` 会把仓库首页的 Latest 抢走。补线一律加 `--latest=false`（`gh release edit vX --latest=false` 也可补救），并在 README 写清「latest 收哪些宿主、legacy 收哪些宿主」，别让用户去猜。
 
-### 编排与审计的七条教训（2026-12-13 全流程演练沉淀）
+### 编排与审计的十一条教训（2026-12-13 全流程演练沉淀）
 
 用真实鲸群（4 worker + 独立 verifier）对 0.8.15 做交叉验收时踩出来的，全部有复现，不是推测：
 
 1. **`brief` 要在 `swarm_assign` 那一刻写对，`revise` 只该发给已经 waiting 的成员。** `revise` 命中正在 running 的成员时，它会看到新 brief 但按新 brief 交付必被拒——`board.js:249` 只改 `briefNo` 不推进 `cursor`，而 `board.js:293` 要求 `briefNo === currentBrief && worker.cursor >= briefNo`，`runtime.js:337` 又明确不为 running 的回合推进 cursor。代价是**白丢一轮**。计数要分清机制：**有据可查的 cursor 拒收是 2 例**（`#27` reviewer-8、`#30` tester-6，报错原文均为「Submit against the numbered brief you received…」）；另 1 名（developer-2）是「主动上报基线矛盾（`#16`）→ 等 `#17` 到达 → 在 `brief: 17` 下提交 `#41` 时未被 cursor 拒收」，属**等指令**而不是被拒——`#41` 当时确实提交成功，后来因「未 push」表述被判 changes、`#47` 才通过，那是另一条（见 lesson 3），两者不要混计。
-2. **`isolated: true` 必须同时给 `cwd`。** `enter_worktree` 吃的是**会话 cwd**，而 `cwd` 只在 `swarm_assign` 时注入（`runtime.js:364`）、`revise` 无法补。指派漏了它就只能在轮外人工重启；轮内表现为「建不出 checkout → 交付被 guard 与 `board.js:284` 双层拦掉，但仍能公开上报卡点」。
+2. **`isolated: true` 时，若会话 cwd 不是 Git 仓库，就必须同时给 `cwd`。** `enter_worktree` 吃的是**会话 cwd**，而 `cwd` 只在 `swarm_assign` 时注入（`runtime.js:364`）、`revise` 无法补。**注意不是无条件必需**：会话 cwd 本身就是一个 checkout 时，不传 `cwd` 也能成功，所以 `tools.js` 只在指派返回串与 guard 文案上给出条件提示，**不硬拒绝**（`a1eae95`）。指派漏了它且 cwd 又不是仓库时，只能在轮外人工重启；轮内表现为「建不出 checkout → 交付被 guard 与 `board.js:284` 双层拦掉，但仍能公开上报卡点」。
 3. **成员交稿后不要动远端。** 一次事后 `git push` 会让报告里「未 push/publish」这种当时为真的陈述变成假，而报告作者无权解释、也无人知情。
 4. **判的是文档状态，不是作者动机。** 交付后被外部因素改变的声明，应判 `changes` 让记录保持准确（而非改判 `pass` 掩盖），但重交只改文字**不计返工**；归属写在同线程的公开帖里。
 5. **扫描器的盲区偏向「你最先想到的写法」。** 同一轮审计里 `from '<spec>'` 漏了 `await import('...')`、反斜杠路径漏了正斜杠路径；本轮实测 `N:\pi-tmp`（单反斜杠）的 5 行也曾被漏掉，完整口径应取 `N:\pi-tmp`、`N:\\pi-tmp`、`N:/pi-tmp` 三种写法的并集（11 行）。对策：先定概念再穷举写法（静态/动态导入、`require`/`createRequire`、正反斜杠、裸 token、`file:///`），并且**给扫描器做自检**——故意植入一条必定命中的样本，确认它能报出来，再拿它扫真实目标；否则「0 命中」只证明正则没匹配上。
 6. **跳过 ≠ 通过，数字一致 ≠ 真宿主验收。** 29 条 Edge 场景未开 `SWARM_PREVIEW_BROWSER_TEST=1` 时是 skipped；`312/283/0/29` 与 `312/312/0/0` 都属源码级结论，写「0.2.x 兼容已验证」是越界表述。
 7. **收尾门禁有顺序，全员退休后再 `swarm_finish` 已太晚。** 本轮实测，全员退休后再调 `swarm_finish` 会报 `Assign workers before finishing.`；存在比已签报告更新的待签报告时会报 `Independent verification pending: <成员名>`。正确顺序是**保留最后一名已 pass 的 retained 成员 → finish → 再考虑退休**；finish 期间不要再产生新提交，否则会不断产生新的待签报告。
+8. **自动建队的 `brief` 只有角色模板，不带任务范围。** 连续三轮演练，规则建队发出的 brief 都是「负责调研和方案对比」「负责文档」「负责独立代码评审」这种通用文本：不带 `tree`/`task id`、不带具体文件、不带验收标准。结果每轮都是同一套流程——建队 → 成员开工后立刻回帖要范围 → 协调者 `revise` → 才算真正开工。**自动建队省掉的是组队，不是写范围**，还多一次往返。修法：把 pending/active 叶任务与可选文件边界拼进自动 brief（`src/config.js` 的 `resolveAutoAssignment` 已持有 `tree` 变量，只是没拼进去）。
+9. **先退休、后收报告 → 那份报告永久无法签收。** `review()` 对 `worker.state === 'killed'` 直接拒绝（`board.js:318-320`）。本轮在收到「paused: aborted」后抢先退休，而报告在那之后才落板，于是它永远停在 pending。正确顺序：**先等 verdict，再 retiring**；`finish()` 虽然会把 killed 过滤掉（`board.js:339`）所以不挡收尾，但会留下一份谁也签不了的报告。
+10. **全量测试不要在剥掉 `.git` 的副本里跑。** `test/visual/release-infrastructure.test.mjs` 的 `api-push` 用例要读当前 commit，无 `.git` 的副本里必然出 2 条假红（`not a git repository`）。本轮验收者踩过一次并及时排除；隔离验证 `diff` 用副本可以，跑全量必须回真实检出或带 `.git` 的克隆。
+11. **协调者自己最容易把「局部观测」当「全局事实」。** 本轮三次：只看两种斜杠写法就报「全仓 6 处」（实为三种写法 11 行）、只读第一条 rule 就说「每个 worker 都写了 `reasoningEffort: max`」（实有一条 rule 三个成员漏配）、名字对上就写「本轮建队选中」（实为上一轮，本轮全部 `max`）。**对策**：任何「全部/每条/本轮」类断言，落笔前先数一遍全集，并写明统计口径与基线 commit。
 
 ## 0.8.6 及更早版本的维护记录
 

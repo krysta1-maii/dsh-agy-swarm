@@ -2,6 +2,15 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.1 · 2026-12-13 · 正式版
+
+- **新增：概览页内嵌「时间线」区块。** 只读展示当前会话的 DSH Timeline：活动树标题、树数量、叶任务完成单元、任务层级与官方状态；点击任务或「打开 Timeline」调宿主 `sidebarRight.openTabIn(sessionId,'timeline')` 切到原生右栏页。数据直接读宿主投影 `useProjection('timeline')`（key 见 `dsh-timeline/src/projection.ts:90`），**不新增 RPC、不复制官方加权进度算法、不写死树数据**；仅在概览页挂载，切走即卸载。计数是对叶任务 `task.done` 元组的求和，文案明确标注「非官方进度」，官方进度仍在原生 Timeline 面板内。
+- **「未启用」与「空树」拆成两种状态。** 宿主 `projection-store` 里 `undefined` 同时代表「插件未挂载」与「首帧未到」，所以给首帧 250ms 确认窗口：窗口内显示「正在确认 Timeline 是否可用…」，超时仍无投影才显示「Timeline 不可用」并给出启用路径；有投影但无树显示独立空态。此前未启用 Timeline 的用户会永久停在加载态。
+- **`isolated` 缺 `cwd` 时给出可执行提示，而不是硬拒绝。** 会话 cwd 本身是 checkout 时不传 `cwd` 也能成功，所以只在 `swarm_assign` 返回串与 guard 文案上补「隔离树基于会话 cwd，若它不是 Git 仓库请带 `cwd=<checkout>` 重新指派」，工具缺失分支的报错保持原样。
+- **`revise` 后的 `cursor` 拒绝文案给出行动指令。** 原先只报「Submit against the numbered brief you received…」，调用者读完不知道该结束回合还是换号。现在拆成三种成因分别给指令：非法号保留原文；引用了旧号但 `cursor` 已到 → 直接按当前号重交（**不要求结束回合**，否则白丢一轮）；引用了当前号但 `cursor` 落后 → 明确「结束本回合以接收最新 brief」。
+- **HANDOFF 沉淀「编排与审计的十一条教训」**（`docs/HANDOFF.zh.md`）：含自动建队 brief 不带范围、先退休导致报告永久无法签收、全量测试不能在剥掉 `.git` 的副本里跑，以及协调者三次「把局部观测当全局事实」的实例与对策。
+- 验证：`npm run check` 通过；默认套件 **318 项 289 通过 / 0 失败 / 29 项 Edge 条件跳过**；真实 Edge（`SWARM_PREVIEW_BROWSER_TEST=1`）**11/11**，含右栏 420/600px 四页无横向溢出；`lib/client.js` +235/−9、`src/tools.js` 与 `src/board.js` 为提示与文案层改动，`engines.dsh` 仍为 `^0.3.0-rc.1`。
+
 ## 0.9.0 · 2026-12-13 · 正式版 · 适配 DSH 0.3.0
 
 - **兼容范围改为 `^0.3.0-rc.1`。** 之前声明的 `0.2.2-rc.5 || 0.2.3-alpha.4` 让 DSH 0.3.0-rc.1 以 `incompatible-version` 整包拒绝、插件在启动时被禁用。现在声明 0.3.x 全系列（含 0.3.0 的预发布版本）；0.2.x 宿主不再由本线支持，会明确被拒而不是半可用，0.2.x 用户改走同日的 0.8.15 `legacy` 线（下一条）。四个 `@deepseek-ai/dsh-*` peer 依赖同步到 `^0.3.0-rc.1`。
