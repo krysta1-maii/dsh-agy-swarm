@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { registerSwarmTools } from '../src/tools.js'
 
-function toolHarness(channel, { available = [], isolated = false } = {}) {
+function toolHarness(channel, { available = [], isolated = false, hasGet = true } = {}) {
   const root = { id: 'root', session: { header: {} } }
   const worker = { id: 'worker', session: { header: { origin: 'subagent' } } }
   const agents = new Map([[root.id, root], [worker.id, worker]])
@@ -15,6 +15,7 @@ function toolHarness(channel, { available = [], isolated = false } = {}) {
       get(name) { return available.includes(name) ? { name } : undefined } },
     systemPrompt: { section(contribution) { section = contribution }, getSectionOrder() { return 10 } },
   }
+  if (!hasGet) delete ctx.tools.get
   if (channel === 'alpha') ctx.tools.include = registry => { include = registry }
   const rt = { locate: located, roundNote: () => '', current: (_, id) => active && board.id === id ? board : undefined,
     require(agent, roles) {
@@ -93,4 +94,18 @@ test('isolated assignments are rejected with an actionable message when no workt
     f.tool('swarm_assign', f.root).execute({ workers: [{ name: 'w', brief: 'b', isolated: true, route: { provider: 'p', model: 'm' } }] },
       { agent: f.root, signal: new AbortController().signal }),
     /worktree bundle \(enter_worktree or create_worktree\)/)
+})
+
+test('isolated assignments reject hosts without ctx.tools.get with an actionable message', async () => {
+  const f = toolHarness('rc', { hasGet: false })
+  f.enable()
+  f.activate()
+  await assert.rejects(
+    f.tool('swarm_assign', f.root).execute({ workers: [{ name: 'w', brief: 'b', isolated: true, route: { provider: 'p', model: 'm' } }] },
+      { agent: f.root, signal: new AbortController().signal }),
+    error => {
+      assert.equal(error.name, 'Error')
+      assert.match(error.message, /^Enable DSH’s worktree bundle \(enter_worktree or create_worktree\)/)
+      return true
+    })
 })
