@@ -1,18 +1,17 @@
 # Whale Pod 交接与发布 SOP
 
-## 当前正式版 0.8.9
+## 当前正式版 0.8.13
 
-0.8.9 在 0.8.8 之上只改客户端头像：成员按 \`route.model\` 取角色（上游一个模型一个角色），认不出才按名字哈希；协调者固定 0 号。
+0.8.9→0.8.13 都在改客户端头像：0.8.12 修掉「模型映射从未生效」的数字种子短路，0.8.13 让监控者不再借用模型立绘。
 
 | 项 | 当前事实 |
 | --- | --- |
-| 版本 | \`package.json\` 为 **0.8.9** |
-| Git | master \`9f75a22\`；annotated tag \`v0.8.9\` → \`9f75a22\` |
-| npm | \`latest\` = \`next\` = 0.8.9；registry 回读与本地逐字节一致（1,063,936 B / \`0da5a29e…\`） |
-| GitHub | Release \`v0.8.9\`，\`draft=false\`，资产 digest 同上 |
-| Desktop profile | 已装 0.8.9 |
-| 验证 | 默认 308 / 279 / 0 / 29；真实 Edge 308/308/0/0 |
-| 已知缺口 | 历史子智能体无法删除、原生列表无法倒序：\`sessions\`/\`agents\` 无 remove，\`subagents\` 只有 interrupt 与整树 drainDescendants，客户端只有 \`conversation.session.header.actions.subagent.footer\` 一个子智能体槽位 |
+| 版本 | \`package.json\` 为 **0.8.13** |
+| Git | master \`337fc1c\`；annotated tag \`v0.8.13\` |
+| npm | \`latest\` = \`next\` = 0.8.13 |
+| 头像规则 | 协调者固定 DeepSeek 鲸鱼娘；成员按 \`route.model\` 取角色（词元匹配，认不出退回名字哈希）；人类用户是火柴人；监控者是「注视的眼睛」；三者互不占用模型角色 |
+| 验证 | 默认 310 / 281 / 0 / 29；真实 Edge 310/310/0/0；头像对照图 \`N:\pi-tmp\avatar-roles.png\` |
+| 已知缺口 | 历史子智能体无法删除、原生列表无法倒序（宿主无 sessions/agents remove，客户端只有 subagent.footer 槽位） |
 
 > **发布顺序教训**：`gh release create vX` 会在远端**按默认分支 HEAD 自动建同名轻量 tag**。正确顺序是 **本地 `git tag -a` → `git push origin vX` → 再 `gh release create vX`**；若先建 Release 后补 tag，必须删远端 tag 重推 annotated tag，此时 Release 会退化成 draft（`untagged-…`），需 `gh release edit vX --draft=false` 重新挂回。
 
