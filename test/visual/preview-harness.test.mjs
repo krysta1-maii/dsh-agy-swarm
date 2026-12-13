@@ -87,7 +87,7 @@ function addGraphVerifiers(data) {
 }
 
 test('fixtures satisfy the real component config, catalog and board contracts', () => {
-  const { config, options, board } = createPreviewData();
+  const { config, options, board, timeline } = createPreviewData();
   assert.equal(config.rules.length, 2);
   assert.deepEqual(config.rules.map((rule) => rule.workers.length), [3, 3]);
   assert.equal(config.rules.some((rule) => 'workerNames' in rule), false);
@@ -98,6 +98,16 @@ test('fixtures satisfy the real component config, catalog and board contracts', 
   assert.ok(board.id && board.title && board.objective && board.phase);
   assert.equal(board.members.length, 9);
   assert.equal(board.posts.length, 15);
+  assert.equal(timeline.trees.length, 3);
+  assert.equal(timeline.activeTreeId, 'tree-ui-release');
+  assert.deepEqual(timeline.annotations, []);
+  assert.deepEqual(timeline.reports, []);
+  assert.equal(timeline.error, null);
+  const activeTree = timeline.trees.find(tree => tree.id === timeline.activeTreeId);
+  const leaves = activeTree.tasks.filter(task => !activeTree.tasks.some(candidate => candidate.parent === task.id));
+  assert.equal(leaves.length, 7);
+  assert.deepEqual([...new Set(leaves.map(task => task.status))].sort(), ['active', 'blocked', 'done', 'pending']);
+  assert.ok(activeTree.tasks.every(task => Array.isArray(task.done) && task.done.length === 2));
 });
 
 test('client instrumentation is in memory and does not modify the checked-in file', async () => {
@@ -628,6 +638,12 @@ test('real Edge delivery details navigate to evidence and copy matches the expor
     html: await browserHtml('normal', 15000, 'session'), viewport: { width: 800, height: 800 },
     page: 'session', tab: 'overview', edgePath: findEdge(),
     probe: async ({ evaluate, waitUntil }) => {
+      const timelineText = await evaluate(`document.querySelector('.agy-timeline-tree')?.textContent || ''`);
+      assert.match(timelineText, /鲸群插件 UI 与配置可靠性验收/);
+      assert.match(timelineText, /叶任务完成单元 9\/14（非官方进度）/);
+      assert.match(timelineText, /处理发布阻断项/);
+      assert.doesNotMatch(timelineText, /Timeline 不可用|还没有可显示的 Timeline 任务树/);
+      assert.equal(await evaluate(`document.querySelectorAll('.agy-timeline-tree [data-task-id]').length`), 9);
       assert.equal(await evaluate(`document.querySelectorAll('.agy-handoff-item').length > 0`), true);
       await evaluate(`document.querySelector('[data-member="ui-designer"].agy-workline-card .agy-workline-expand').click()`);
       await waitUntil(`document.querySelectorAll('[data-member="ui-designer"].agy-delivery-chain .agy-delivery-evidence').length === 3`);

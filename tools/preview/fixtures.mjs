@@ -141,6 +141,48 @@ export function createBoard() {
   };
 }
 
+export function createTimeline() {
+  const createdAt = Date.parse('2026-12-08T08:10:00.000Z');
+  const task = (id, parent, title, status, done) => ({
+    id, parent, title, description: `${title}的演示任务。`, status, done,
+    timeShare: 1, remaining: status === 'done' ? 0 : done[1] - done[0], mode: 'serial',
+    note: '', details: '', priority: null, createdAt, updatedAt: createdAt + 60000, history: [],
+  });
+  return {
+    trees: [
+      {
+        id: 'tree-ui-release', title: '鲸群插件 UI 与配置可靠性验收',
+        description: '概览、交互、兼容性与发布证据的当前任务树。', createdAt,
+        tasks: [
+          task('ui-root', null, '界面与交互验收', 'active', [5, 8]),
+          task('ui-hierarchy', 'ui-root', '信息层级与导航', 'done', [1, 1]),
+          task('ui-responsive', 'ui-root', '窄屏布局与溢出巡检', 'active', [2, 3]),
+          task('ui-keyboard', 'ui-root', '键盘操作与焦点顺序', 'done', [2, 2]),
+          task('ui-empty', 'ui-root', '加载、空态与错误反馈', 'pending', [0, 2]),
+          task('release-root', null, '发布与回归', 'active', [4, 6]),
+          task('release-contract', 'release-root', 'Host 接口契约核对', 'done', [3, 3]),
+          task('release-browser', 'release-root', '真实浏览器截图复核', 'active', [1, 2]),
+          task('release-blocker', 'release-root', '处理发布阻断项', 'blocked', [0, 1]),
+        ],
+      },
+      {
+        id: 'tree-legacy-audit', title: '旧版兼容性巡检',
+        description: '已完成的历史兼容性检查。', createdAt: createdAt - 86400000,
+        tasks: [
+          task('legacy-layout', null, '旧版布局回归', 'done', [3, 3]),
+          task('legacy-navigation', null, '旧版导航回归', 'done', [2, 2]),
+        ],
+      },
+      {
+        id: 'tree-next-release', title: '下一版发布候选',
+        description: '尚未开始的后续发布检查。', createdAt: createdAt + 86400000,
+        tasks: [task('next-smoke', null, '安装与升级冒烟测试', 'pending', [0, 3])],
+      },
+    ],
+    annotations: [], activeTreeId: 'tree-ui-release', reports: [], error: null,
+  };
+}
+
 export function createPreviewData() {
-  return { config: createConfig(), options: createOptions(), board: createBoard() };
+  return { config: createConfig(), options: createOptions(), board: createBoard(), timeline: createTimeline() };
 }

@@ -210,10 +210,14 @@ window.__ModuleLoader__ = {
   const components = window.__swarmPreview.createComponents(React, t, remoteCall, openSession);
   const slots = { current: { sessionId: 'session-preview' } };
   let updatePreviewBoard = null;
-  const useProjection = () => {
+  const useProjection = (key) => {
     const [board, setBoard] = React.useState(() => copy(data.board));
-    updatePreviewBoard = setBoard;
-    return board;
+    if (key === 'agySwarm') {
+      updatePreviewBoard = setBoard;
+      return board;
+    }
+    if (key === 'timeline') return copy(data.timeline);
+    return undefined;
   };
   const pushPost = (text = '预览新消息：自动跟随最新。') => {
     const last = data.board.posts.at(-1);
