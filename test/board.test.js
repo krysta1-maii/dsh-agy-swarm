@@ -89,6 +89,36 @@ test('a changed report or replacement brief invalidates approval', () => {
   assert.equal(j.append(finish(j.board, 'verified')).phase, 'complete')
 })
 
+test('report rejection identifies stale, undelivered and invalid brief numbers', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(1) }))
+  const worker = () => byName(j.board, 'fix-1')
+  const original = worker().briefNo
+  j.append({ update: [{ id: worker().id, cursor: original }] })
+  j.append(revise(j.board, 'user', worker(), 'Use the replacement assignment.'))
+  const current = worker().briefNo
+  const rejection = briefNo => {
+    let failure
+    try {
+      report(j.board, worker(), 'work evidence', briefNo)
+    } catch (error) {
+      failure = error
+    }
+    assert.ok(failure instanceof Error, `brief ${String(briefNo)} must be rejected`)
+    return failure.message
+  }
+
+  assert.equal(rejection(original),
+    `Submitted numbered brief #${original} is not current; current brief is #${current}. End this turn to receive it, complete it, then resubmit with brief: ${current}.`)
+  assert.equal(rejection(current),
+    `Submitted numbered brief #${current} is current, but cursor #${original} has not received it. End this turn to receive the latest brief #${current}, complete it, then resubmit with brief: ${current}.`)
+  const invalidMessage = 'Submit against the numbered brief you received. Wait for the latest assignment, complete it, then pass its post number as brief.'
+  for (const invalid of [undefined, 0, -1, 1.5]) assert.equal(rejection(invalid), invalidMessage)
+
+  j.append({ update: [{ id: worker().id, cursor: current }] })
+  assert.equal(j.append(report(j.board, worker(), 'replacement complete', current)).posts.at(-1).fact.briefNo, current)
+})
+
 test('retiring a verifier transfers pending reports to a new identity', () => {
   const j = journal()
   j.append(plan(j.board, { workers: workers(1) }))

@@ -290,8 +290,14 @@ export function report(board, worker, evidence, briefNo) {
     // unchanged, delivered first assignment written by the legacy Host.
     if (briefNo === undefined && briefs.length === 1 && !briefs[0].fact && briefs[0].kind === 'brief') briefNo = currentBrief
   }
-  if (!Number.isSafeInteger(briefNo) || briefNo <= 0 || briefNo !== currentBrief || worker.cursor < briefNo) {
+  if (!Number.isSafeInteger(briefNo) || briefNo <= 0) {
     throw new Error('Submit against the numbered brief you received. Wait for the latest assignment, complete it, then pass its post number as brief.')
+  }
+  if (briefNo !== currentBrief) {
+    throw new Error(`Submitted numbered brief #${briefNo} is not current; current brief is #${currentBrief}. End this turn to receive it, complete it, then resubmit with brief: ${currentBrief}.`)
+  }
+  if (worker.cursor < briefNo) {
+    throw new Error(`Submitted numbered brief #${briefNo} is current, but cursor #${worker.cursor} has not received it. End this turn to receive the latest brief #${currentBrief}, complete it, then resubmit with brief: ${currentBrief}.`)
   }
   let text = nonblank(evidence, 'evidence')
   if (worker.checkout) text += '\nCheckout: ' + worker.checkout.path + '\nBranch: ' + worker.checkout.branch + '\nBase: ' + worker.checkout.baseCommit
