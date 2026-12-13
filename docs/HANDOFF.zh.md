@@ -1,17 +1,26 @@
 # Whale Pod 交接与发布 SOP
 
-## 当前正式版 0.8.13
+## 当前正式版 0.9.0（适配 DSH 0.3.0）
 
-0.8.9→0.8.13 都在改客户端头像：0.8.12 修掉「模型映射从未生效」的数字种子短路，0.8.13 让监控者不再借用模型立绘。
+0.9.0 是一次**兼容性发布**：DSH 升级到 0.3.0-rc.1 后，旧版插件被 `engines.dsh` 判定 `incompatible-version` 并在启动时禁用。本版把声明与受影响接口一起迁移。
 
 | 项 | 当前事实 |
 | --- | --- |
-| 版本 | \`package.json\` 为 **0.8.13** |
-| Git | master \`337fc1c\`；annotated tag \`v0.8.13\` |
-| npm | \`latest\` = \`next\` = 0.8.13 |
-| 头像规则 | 协调者固定 DeepSeek 鲸鱼娘；成员按 \`route.model\` 取角色（词元匹配，认不出退回名字哈希）；人类用户是火柴人；监控者是「注视的眼睛」；三者互不占用模型角色 |
-| 验证 | 默认 310 / 281 / 0 / 29；真实 Edge 310/310/0/0；头像对照图 \`N:\pi-tmp\avatar-roles.png\` |
-| 已知缺口 | 历史子智能体无法删除、原生列表无法倒序（宿主无 sessions/agents remove，客户端只有 subagent.footer 槽位） |
+| 版本 | `package.json` 为 **0.9.0**，`engines.dsh` = `^0.3.0-rc.1`（0.2.x 宿主会被拒） |
+| Git | master `68c9569`；annotated tag `v0.9.0`（tag 对象 `7e0f3db3`）→ `68c9569` |
+| npm | `latest` = `next` = 0.9.0；registry 回读与本地逐字节一致（1,067,100 B / `ae14859f…`） |
+| GitHub | Release <https://github.com/tigaly/dsh-agy-swarm/releases/tag/v0.9.0>，`draft=false`；资产 digest 同上 |
+| 本机 profile | 已装 0.9.0；DSH 0.3.0-rc.1 重启后 `list_plugins` 的 `include:agy-swarm` 为 `enabled: true` / `fiberPhase: "active"` |
+| 验证 | 默认 310 / 281 / 0 / 29；真实 Edge 310/310/0/0 |
+| 迁移要点 | `create_worktree` 已并入 `enter_worktree`（插件曾长期指向旧名）；`appendPluginRecord`、`Session` 类在 `@deepseek-ai/dsh-session-store`；投影定义形状、`ctx.tools`、`ctx.subagents.startActivation`、客户端槽位与服务均未变 |
+
+### 排查这类问题的顺序（下次直接照做）
+
+1. `plugin_manager list_bundles`：`error.code = incompatible-version` 时问题在**声明**，不在代码。
+2. 运行版本从 `app.asar` 内的 `dsh/package.json` 读（`runtimeVersion` 同值），不要拿 profile `node_modules` 里的旧拷贝当依据。
+3. 按 `dsh/node_modules/@deepseek-ai/dsh-agent-preset/skills/dsh-doc/references/dsh-version.md` 的规则写区间：**预发布版本只在区间里出现同 `major.minor.patch` 且带预发布后缀的比较符时才参与匹配**，所以 `>=0.2.2-rc.5 <0.4.0-0` 无法接受 `0.3.0-rc.1`。
+4. 升级指南在 `app.asar` 内：`dsh/node_modules/@deepseek-ai/dsh/docs/upgrade-guide/README.md`（索引），逐节读 `v<T>/<item>/guide.zh.md`，`v<T>` 是升级前的版本。
+5. 改了 `file:` 源的 `package.json` 后，pnpm 可能复用缓存不重新解包；`--force` 或先删 `node_modules/@tigaly/dsh-whale-pod` 再装。
 
 > **发布顺序教训**：`gh release create vX` 会在远端**按默认分支 HEAD 自动建同名轻量 tag**。正确顺序是 **本地 `git tag -a` → `git push origin vX` → 再 `gh release create vX`**；若先建 Release 后补 tag，必须删远端 tag 重推 annotated tag，此时 Release 会退化成 draft（`untagged-…`），需 `gh release edit vX --draft=false` 重新挂回。
 
