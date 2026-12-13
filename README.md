@@ -15,6 +15,8 @@ dsh plugin --profile <profile> add @tigaly/dsh-whale-pod@latest
 dsh --profile <profile> --dump-config   # 应只有一条：id: agy-swarm / name: @tigaly/dsh-whale-pod
 ```
 
+> 宿主还在 0.2.x？`@latest` 会被版本门禁直接拒绝（0.9.0 起只声明 `^0.3.0-rc.1`，插件不加载）。改用兼容线 `@legacy`（0.8.15）：`dsh plugin --profile <profile> add @tigaly/dsh-whale-pod@legacy`。对照见[版本与宿主对照](#版本与宿主对照)。
+
 装完**重启 DSH**（插件在进程启动时加载，刷新页面不够）。卸载使用 `dsh plugin --profile <profile> remove @tigaly/dsh-whale-pod`。
 
 也可以装本地 tgz：在源码检出里 `npm pack --ignore-scripts`，再执行 `dsh plugin --profile <profile> add ./tigaly-dsh-whale-pod-<版本>.tgz`。
@@ -27,6 +29,27 @@ dsh --profile <profile> --dump-config   # 应只有一条：id: agy-swarm / name
 > 别装错：npm 上的 `dsh-agy-swarm`（0.4.0）和 `dsh-whalepod`（0.6.1）都是无关项目。本插件唯一正确的包名是 `@tigaly/dsh-whale-pod`。
 
 从 0.7.13 及更早升级：Loader `id: agy-swarm`、Session 记录键、投影键、`/swarm`、7 个 `swarm_*` 工具都没变，旧 board 与配置直接可用。若 profile 的 `cordis.patch.yml` 里有 `- id: agy-swarm` 覆盖行，它同级的顶层 `name` 要一起改成 `name: '@tigaly/dsh-whale-pod'`（单引号保留），否则该行会被跳过、配置悄悄回默认。
+
+## 版本与宿主对照
+
+插件按宿主大版本分两条线，互不覆盖：`latest` 只收 0.3.x，`legacy` 只收 0.2.x。装错不会被“静默降级”——`engines.dsh` 不匹配时插件直接不加载，`plugin_manager list_bundles` 里报 `error.code = incompatible-version`，该插件行没有任何 rows。
+
+| 宿主 DSH 版本 | 插件版本 | 安装命令 | 声明的 `engines.dsh` |
+| --- | --- | --- | --- |
+| 0.3.x（自 `0.3.0-rc.1`） | 0.9.x | `@latest` | `^0.3.0-rc.1` |
+| `0.3.0-alpha.1` | 无 | — | 先升级到 `0.3.0-rc.1`，再装 `@latest` |
+| `0.2.2-rc.2` ~ `rc.5`、`0.2.3-alpha.4` | **0.8.15** | `@legacy` | `^0.2.2-rc.2 \|\| ^0.2.3-alpha.4` |
+| `0.2.2-rc.1` 及更早 | 无 | — | 见下 |
+
+`legacy` 线冻结在 0.8.15：只修 isolated worker 的工具名，运行时其余部分与 0.8.14 一致，不再跟进新功能。新功能只进 `latest`。源码在分支 `legacy/0.2`（自 `v0.8.14` 起），GitHub 上的 `v0.8.15` Release 不是 Latest。
+
+### 为什么 `0.2.2-rc.1` 没有可装版本
+
+不是门禁写保守了，是插件在它上面真的起不来。worker 启动路径要调 `ctx.subagents.rootOf()` 与 `ctx.subagents.resolveName()`，这两个方法在 `@deepseek-ai/dsh-subagent@0.2.2-rc.1` 里不存在，`0.2.2-rc.2` 才出现。逐个下发比对过同一批包：`dsh-session-projection` 的 `sessionProjections` 在 rc.1 已经有了，`dsh-tools` 的 `defineTool`、`dsh-session` 的 `appendPluginRecord` 也没有变，所以拦路的只有 subagent 这一处。因此下界定在 `0.2.2-rc.2`。
+
+### 0.8.15 修了什么
+
+`isolated: true` 的 worker 之前固定指向 `create_worktree`；该工具在 DSH `0.2.2-rc.4` 并入了 `enter_worktree`，于是 0.8.14 在它自己声明的 `0.2.2-rc.5` / `0.2.3-alpha.4` 上直接报“Enable DSH's worktree bundle”而不肯开工。0.8.15 改成按宿主实际存在的名字探测（`enter_worktree` 优先，退回 `create_worktree`），工具描述、成员初始提示、`beforeCheckout` 白名单与 guard 文案都跟着解析结果走。
 
 ## 两种开局
 
@@ -104,7 +127,7 @@ dsh --profile <profile> --dump-config   # 应只有一条：id: agy-swarm / name
 - 自动入口只处理根会话的直接用户文本，目标最长 50,000 字符；纯附件消息不触发，自动路径也不把附件列表交给开班。需要显式随附件交接任务时使用 `/swarm <任务>`。
 - 有非协调者正在工作、投递/激活在途，或最近 `max(2 分钟, quietMs)` 内有帖子时，普通消息不会重复开班；停摆的旧 active board 可被新一轮替换。
 - 自动建队失败（如模型不在该 Provider 目录）只写宿主日志，不打断当前对话。
-- 声明支持 DSH `^0.3.0-rc.1`（0.3.x 全系列，含 0.3.0 预发布）。0.9.0 起不再支持 0.2.x：`engines.dsh` 会拒绝，请留在 0.8.x。本版的真实 Host、Web、Provider 和模型结果必须按 [异机验收](TESTING.md) 记录；源码测试结果不代表真机验收。
+- 声明支持 DSH `^0.3.0-rc.1`（0.3.x 全系列，含 0.3.0 预发布）。0.9.0 起不再由本线支持 0.2.x：`engines.dsh` 会明确拒绝，0.2.x 用户请装 `@legacy`（0.8.15），见[版本与宿主对照](#版本与宿主对照)。本版的真实 Host、Web、Provider 和模型结果必须按 [异机验收](TESTING.md) 记录；源码测试结果不代表真机验收。
 
 ## 文档
 

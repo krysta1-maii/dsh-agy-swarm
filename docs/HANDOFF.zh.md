@@ -14,6 +14,23 @@
 | 验证 | 默认 310 / 281 / 0 / 29；真实 Edge 310/310/0/0 |
 | 迁移要点 | `create_worktree` 已并入 `enter_worktree`（插件曾长期指向旧名）；`appendPluginRecord`、`Session` 类在 `@deepseek-ai/dsh-session-store`；投影定义形状、`ctx.tools`、`ctx.subagents.startActivation`、客户端槽位与服务均未变 |
 
+### 0.2.x 兼容线（0.8.15，`legacy` 通道）
+
+0.9.0 把 `engines.dsh` 收到 `^0.3.0-rc.1` 后，0.2.x 宿主上没有任何可装版本。同日从 `v0.8.14` 起分支 `legacy/0.2` 补了一个只改一处的 0.8.15，走独立通道，主线不变。
+
+| 项 | 当前事实 |
+| --- | --- |
+| 版本 | **0.8.15**，`engines.dsh` = `^0.2.2-rc.2 \|\| ^0.2.3-alpha.4` |
+| Git | 分支 `legacy/0.2`（自 `v0.8.14`）`a6c170c`；annotated tag `v0.8.15`（tag 对象 `5fae5d6`） |
+| npm | `legacy` = 0.8.15；`latest` = `next` = 0.9.0 不动。回读 tarball 与本地逐字节一致（1,068,136 B / `c111d724…`） |
+| GitHub | Release <https://github.com/tigaly/dsh-agy-swarm/releases/tag/v0.8.15>，`draft=false`，**不是 Latest**（`gh release create --latest=false`） |
+| 改动 | 只改 `src/tools.js` 的工作树工具名探测（`enter_worktree` 优先、退回 `create_worktree`）+ 两条单测；运行时其余部分与 0.8.14 相同 |
+| 验证 | 默认 312 / 283 / 0 / 29；真实 Edge 312/312/0/0；**未在 0.2.x 真机重跑验收** |
+
+**下界为什么是 `0.2.2-rc.2`**：worker 启动路径要调 `ctx.subagents.rootOf()` 与 `ctx.subagents.resolveName()`，逐个下发 `@deepseek-ai/dsh-subagent` 比对确认这两处在 `0.2.2-rc.1` 缺失、`0.2.2-rc.2` 才出现；`dsh-session-projection` 的 `sessionProjections`、`dsh-tools` 的 `defineTool`、`dsh-session` 的 `appendPluginRecord` 在 rc.1 都已具备，不是卡点。`0.3.0-alpha.1` 两线都不收（存在不到一天），直接用 0.3.0-rc.1。
+
+**维护规则**：新功能只进 `latest`。`legacy` 只在 0.2.x 真机报 bug 时打补丁，补丁从 `v0.8.14` 起分支做，别再往 `legacy` 线上加功能。
+
 ### 排查这类问题的顺序（下次直接照做）
 
 1. `plugin_manager list_bundles`：`error.code = incompatible-version` 时问题在**声明**，不在代码。
@@ -23,6 +40,8 @@
 5. 改了 `file:` 源的 `package.json` 后，pnpm 可能复用缓存不重新解包；`--force` 或先删 `node_modules/@tigaly/dsh-whale-pod` 再装。
 
 > **发布顺序教训**：`gh release create vX` 会在远端**按默认分支 HEAD 自动建同名轻量 tag**。正确顺序是 **本地 `git tag -a` → `git push origin vX` → 再 `gh release create vX`**；若先建 Release 后补 tag，必须删远端 tag 重推 annotated tag，此时 Release 会退化成 draft（`untagged-…`），需 `gh release edit vX --draft=false` 重新挂回。
+
+> **补线发布教训**：给旧宿主补的兼容版本号必然小于主线，`gh release create` 默认 `make_latest=true` 会把仓库首页的 Latest 抢走。补线一律加 `--latest=false`（`gh release edit vX --latest=false` 也可补救），并在 README 写清「latest 收哪些宿主、legacy 收哪些宿主」，别让用户去猜。
 
 ## 0.8.6 及更早版本的维护记录
 
