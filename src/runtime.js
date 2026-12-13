@@ -227,7 +227,10 @@ export class SwarmRuntime {
     // An explicit list takes precedence over inheritance. Without one, tools can only reuse
     // the parent's provider/model; the human /swarm model command can choose another route.
     if (allowed == null ? !human && !sameRoute(root.model.current(), route) : !allowed.some(r => sameRoute(r, route))) {
-      throw new Error('Select an authorized DSH child model route, or ask the user to use /swarm model.')
+      // The remedy is not reachable from a tool call: `human` is false here, so passing a route
+      // to swarm_assign can never authorize itself. Say that explicitly — the old "…or ask the
+      // user" wording read as one option among two and sent agents hunting for a workaround.
+      throw new Error('This session has no authorized DSH child model route. Stop and ask the user to run /swarm model and pick the models; passing route to swarm_assign cannot grant this authorization.')
     }
   }
 
