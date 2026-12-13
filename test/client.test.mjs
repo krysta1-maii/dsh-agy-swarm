@@ -1294,17 +1294,17 @@ function createSessionHarness(remote = async () => { throw new Error('unused') }
   return { render, textarea, findAll, components, events }
 }
 
-test('Timeline summary reads the active tree and counts only visible leaf tasks', () => {
+test('Timeline summary sums raw done tuples only for visible leaf tasks', () => {
   const facts = pure.timelineTreeFacts({ tasks: [
     { id: 'root', parent: null, status: 'active' },
-    { id: 'done', parent: 'root', status: 'done' },
-    { id: 'pending', parent: 'root', status: 'pending' },
+    { id: 'done', parent: 'root', status: 'done', done: [2, 2] },
+    { id: 'pending', parent: 'root', status: 'active', done: [1, 4] },
     { id: 'group', parent: null, status: 'done' },
-    { id: 'child', parent: 'group', status: 'done' },
-    { id: 'retired', parent: null, status: 'retired' },
+    { id: 'child', parent: 'group', status: 'done', done: [3, 3] },
+    { id: 'retired', parent: null, status: 'retired', done: [10, 10] },
   ] })
-  assert.equal(facts.done, 2)
-  assert.equal(facts.total, 3)
+  assert.equal(facts.done, 6)
+  assert.equal(facts.total, 9)
   assert.equal(facts.tasks.length, 5)
   assert.deepEqual(Array.from(facts.children.get(null), task => task.id), ['root', 'group'])
   assert.ok(facts.parents.has('root') && facts.parents.has('group'))
@@ -1347,11 +1347,9 @@ test('overview mounts the real Timeline projection only on overview and task but
   assert.ok(facts.includes('timeline.tree.progress'), 'the tree exposes its localized leaf-progress summary')
   assert.ok(facts.includes('1/1'), 'the done child renders its actual done tuple from the projection')
 
-  for (const projected of [undefined, { trees: [] }]) {
-    const empty = ui.render(ui.components.TimelineOverview, { useProjection: () => projected, onOpen() {} }, true)
-    assert.equal(ui.findAll(empty, node => node.type === 'p' && node.props.children.includes('timeline.tree.empty')).length, 1)
-    assert.equal(ui.findAll(empty, node => node.type === 'p' && node.props.children.includes('timeline.tree.emptyHint')).length, 1)
-  }
+  const empty = ui.render(ui.components.TimelineOverview, { useProjection: () => ({ trees: [] }), onOpen() {} }, true)
+  assert.equal(ui.findAll(empty, node => node.type === 'p' && node.props.children.includes('timeline.tree.empty')).length, 1)
+  assert.equal(ui.findAll(empty, node => node.type === 'p' && node.props.children.includes('timeline.tree.emptyHint')).length, 1)
 
   const deepTasks = Array.from({ length: 6 }, (_, index) => ({
     id: `deep-${index}`, parent: index === 0 ? null : `deep-${index - 1}`, title: `Deep ${index}`, status: 'pending', done: [0, 1],
@@ -1361,6 +1359,32 @@ test('overview mounts the real Timeline projection only on overview and task but
   }, true)
   assert.equal(ui.findAll(deep, node => node.type === 'button' && node.props['data-task-id']).length, 4, 'deep indentation stays bounded in the narrow rail')
   assert.equal(ui.findAll(deep, node => node.props?.className === 'agy-timeline-tree-more').length, 1, 'the native Timeline link accounts for the remaining tasks')
+})
+
+test('Timeline absence gets a bounded confirmation frame and then an observable unavailable state', () => {
+  const timers = new Map()
+  const clock = {
+    setTimeout(callback, ms) { const handle = { callback, ms }; timers.set(handle, handle); return handle },
+    clearTimeout(handle) { timers.delete(handle) },
+  }
+  const ui = createSessionHarness(async () => { throw new Error('unused') }, null, clock)
+  const props = { useProjection: () => undefined, onOpen() {} }
+  let tree = ui.render(ui.components.TimelineOverview, props, true)
+  assert.equal(ui.findAll(tree, node => node.props.children?.includes?.('timeline.tree.loading')).length, 1, 'the first frame is explicitly a confirmation state')
+  assert.equal(ui.findAll(tree, node => node.props.children?.includes?.('timeline.tree.unavailable')).length, 0)
+  const pending = [...timers.values()].find(timer => timer.ms === 250)
+  assert.ok(pending, 'the absent projection has a short bounded confirmation window')
+  timers.delete(pending); pending.callback()
+  tree = ui.render(ui.components.TimelineOverview, props)
+  assert.equal(ui.findAll(tree, node => node.props.children?.includes?.('timeline.tree.loading')).length, 0)
+  assert.equal(ui.findAll(tree, node => node.props.children?.includes?.('timeline.tree.unavailable')).length, 1, 'continued absence becomes a visible unavailable state')
+  assert.equal(ui.findAll(tree, node => node.props.children?.includes?.('timeline.tree.unavailableHint')).length, 1, 'the unavailable state explains how to enable Timeline')
+  assert.equal(timers.size, 0, 'an unchanged absence does not re-arm a timer on every render')
+
+  tree = ui.render(ui.components.TimelineOverview, { ...props, useProjection: () => ({ trees: [] }) })
+  assert.equal(ui.findAll(tree, node => node.props.children?.includes?.('timeline.tree.empty')).length, 1, 'an available empty projection is distinct from an unavailable one')
+  tree = ui.render(ui.components.TimelineOverview, props)
+  assert.equal(ui.findAll(tree, node => node.props.children?.includes?.('timeline.tree.loading')).length, 1, 'a later absent generation gets a fresh confirmation frame')
 })
 
 test('the production Timeline opener calls the Host sidebar API without inventing a task deep link', () => {
