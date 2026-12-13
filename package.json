@@ -1,6 +1,6 @@
 {
   "name": "@tigaly/dsh-whale-pod",
-  "version": "0.8.14",
+  "version": "0.9.0",
   "description": "Whale Pod named parallel workers, public mentions and independent verification for DeepSeek Harness.",
   "type": "module",
   "main": "./index.js",
@@ -39,7 +39,7 @@
   ],
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "0.2.2-rc.5 || 0.2.3-alpha.4"
+    "dsh": "^0.3.0-rc.1"
   },
   "dsh": {
     "bundle": {
@@ -56,10 +56,10 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.4 || ~4.2.0-alpha.3",
     "@deepseek-ai/schemastery": "^3.19.0 || ~3.20.0-alpha.3",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.5 || 0.2.3-alpha.4",
-    "@deepseek-ai/dsh-session": "0.2.2-rc.5 || 0.2.3-alpha.4",
-    "@deepseek-ai/dsh-session-store": "0.2.3-alpha.4",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5 || 0.2.3-alpha.4"
+    "@deepseek-ai/dsh-llm": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-session": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-session-store": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

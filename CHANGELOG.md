@@ -2,6 +2,13 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.0 · 2026-12-13 · 正式版 · 适配 DSH 0.3.0
+
+- **兼容范围改为 `^0.3.0-rc.1`。** 之前声明的 `0.2.2-rc.5 || 0.2.3-alpha.4` 让 DSH 0.3.0-rc.1 以 `incompatible-version` 整包拒绝、插件在启动时被禁用。现在声明 0.3.x 全系列（含 0.3.0 的预发布版本）；0.2.x 宿主不再支持，会明确被拒而不是半可用。四个 `@deepseek-ai/dsh-*` peer 依赖同步到 `^0.3.0-rc.1`。
+- **按升级指南迁移 `create_worktree`。** DSH 自 0.2.2-rc.4 起把这个模型工具并入 `enter_worktree`（既建又进），插件的隔离工作树提示、`beforeCheckout` 白名单与 `swarm_assign` 的能力探测仍指向旧名，导致 isolated worker 永远被挡在「先建工作树」这一步。现在统一改为 `enter_worktree`。
+- 核对了其余被用到的接口在 0.3.0 上仍然成立：`ctx.sessionProjections.register` 的投影定义形状（key/stateVersion/stateSchema/init/apply/wire）、`ctx.tools` 的 `defineTool`/`guard`/`get`、`appendPluginRecord` 与 `SessionStore.flush`（后者已迁到 `@deepseek-ai/dsh-session-store`）、`ctx.subagents.startActivation` 的 `childId` 契约、以及 Client 侧的 `settings.section`、`settings.section.icon`、`sidebar.right.pane.tab` 与 `sidebarRightTabs` 服务。
+- 发布检查收敛为单一 `rc` 通道（0.3.0-rc.1），并把 `@deepseek-ai/dsh-session-store` 纳入固定的依赖身份校验。
+- 验证：默认 310 项 281 通过 / 0 失败 / 29 项 Edge 条件跳过；真实 Edge 310/310/0/0；本机 desktop profile 安装 0.9.0 后在 DSH 0.3.0-rc.1 上重启，`include:agy-swarm` 的 `fiberPhase` 为 `active`（此前是被 `incompatible-version` 禁用的空行）。
 ## 0.8.14 · 2026-12-13 · 正式版
 
 - **文档修正（无运行时改动）。** README 的安装段落仍停在交付包时代的 0.8.7-rc.1 本地 tgz，改为 npm `@latest` 通用安装，并补上镜像滞后时的官方源写法；TESTING 的放行条件标题与安装命令去掉候选版号；ARCHITECTURE 的「适用版本」改成随 CHANGELOG 走的正式版表述。

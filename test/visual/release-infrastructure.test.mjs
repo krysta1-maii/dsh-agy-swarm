@@ -10,27 +10,27 @@ import { checkLockfile, packageVersions, parseArgs, verifyChannel } from '../../
 
 const TOOL = fileURLToPath(new URL('../../tools/release-check.mjs', import.meta.url))
 
-test('strict Alpha verifies its host, provider peers, session-store and the Node engine', () => {
+test('strict rc channel verifies its host, provider peers, session-store and the Node engine', () => {
   const root = mkdtempSync(join(tmpdir(), 'whale-channel-'))
   try {
-    const hostVersion = '0.2.3-alpha.4'
+    const hostVersion = '0.3.0-rc.1'
     const entry = join(root, 'index.js')
     const manifest = { name: '@deepseek-ai/dsh', version: hostVersion, engines: { node: '>=22' } }
     writeFileSync(entry, '')
     writeFileSync(join(root, 'package.json'), JSON.stringify(manifest))
     for (const [name, version] of Object.entries({
       'dsh-llm': hostVersion, 'dsh-session': hostVersion, 'dsh-tools': hostVersion, 'dsh-session-store': hostVersion,
-      cordis: '4.2.0-alpha.3', schemastery: '3.20.0-alpha.3',
+      cordis: '4.2.0', schemastery: '3.20.0',
     })) {
       const directory = join(root, 'node_modules', '@deepseek-ai', name)
       mkdirSync(directory, { recursive: true })
       writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: '@deepseek-ai/' + name, version }))
     }
-    assert.equal(verifyChannel('alpha', entry, true)['@deepseek-ai/dsh-session-store'], hostVersion)
+    assert.equal(verifyChannel('rc', entry, true)['@deepseek-ai/dsh-session-store'], hostVersion)
     writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, name: 'unrelated' }))
-    assert.throws(() => verifyChannel('alpha', entry, true), /inside the DSH Host package/)
+    assert.throws(() => verifyChannel('rc', entry, true), /inside the DSH Host package/)
     writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, engines: { node: '0.1.0' } }))
-    assert.throws(() => verifyChannel('alpha', entry, true), /Host requires Node/)
+    assert.throws(() => verifyChannel('rc', entry, true), /Host requires Node/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -86,7 +86,7 @@ test('R7 release-check validates channel arguments and refuses a plugin source e
   assert.deepEqual(parseArgs(['--strict']),
     { channel: null, runtime: null, browser: false, strict: true, help: false })
   assert.throws(() => parseArgs(['--runtime', 'runtime/index.js']), /requires --channel/)
-  assert.throws(() => parseArgs(['--channel', 'beta']), /rc or alpha/)
+  assert.throws(() => parseArgs(['--channel', 'beta']), /rc/)
   // 本仓 devDependencies 就带着这三个包；用插件自己的入口过去会打印“身份通过”，必须拒绝。
   assert.throws(() => packageVersions(resolve('index.js')), /plugin source/)
 })
@@ -100,6 +100,7 @@ test('R7 dependency identity is read from an extracted Host entry, not from this
     const expected = {
       '@deepseek-ai/dsh-llm': '0.2.2-rc.5',
       '@deepseek-ai/dsh-session': '0.2.2-rc.5',
+      '@deepseek-ai/dsh-session-store': '0.2.2-rc.5',
       '@deepseek-ai/dsh-tools': '0.2.2-rc.5',
     }
     mkdirSync(host, { recursive: true })
@@ -127,7 +128,7 @@ test('R7 strict release mode fails when a supported channel has no runtime', () 
   // 诊断模式保持原语义：缺通道是 SKIP，退出码 0。
   const diagnostic = spawnSync(process.execPath, [TOOL], { encoding: 'utf8', env })
   assert.equal(diagnostic.status, 0)
-  assert.match(diagnostic.stdout, /2 skipped/)
+  assert.match(diagnostic.stdout, /1 skipped/)
 })
 
 

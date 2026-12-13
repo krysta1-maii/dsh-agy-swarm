@@ -7,10 +7,11 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const CHANNELS = Object.freeze({
-  rc: { version: '0.2.2-rc.5', variable: 'DSH_RC_RUNTIME' },
-  alpha: { version: '0.2.3-alpha.4', variable: 'DSH_ALPHA_RUNTIME' },
+  // 0.9.0 起插件只声明支持 0.3.x：0.2.3-alpha.4 通道已不在 engines.dsh 范围内。
+  rc: { version: '0.3.0-rc.1', variable: 'DSH_RC_RUNTIME' },
 })
-const PACKAGES = ['@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-tools']
+// dsh-session-store 是运行时导入（appendPluginRecord 与 Session 类），必须一起校验。
+const PACKAGES = ['@deepseek-ai/dsh-llm', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-tools']
 const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PLUGIN = JSON.parse(readFileSync(join(PLUGIN_ROOT, 'package.json'), 'utf8'))
 const help = `Whale Pod reproducible release checks
@@ -44,7 +45,7 @@ export function parseArgs(argv) {
       const value = argv[++index]
       if (!value || value.startsWith('--')) throw new Error(`${arg} requires a value.`)
       if (arg === '--channel') {
-        if (!Object.hasOwn(CHANNELS, value)) throw new Error('--channel must be rc or alpha.')
+        if (!Object.hasOwn(CHANNELS, value)) throw new Error('--channel must be rc.')
         options.channel = value
       } else options.runtime = value
     } else throw new Error(`Unknown option: ${arg}`)
@@ -121,7 +122,6 @@ export function verifyChannel(channel, runtimeEntry, strict = false) {
   const expected = CHANNELS[channel].version
   const absolute = resolve(runtimeEntry)
   const packages = [...PACKAGES, '@deepseek-ai/cordis', '@deepseek-ai/schemastery']
-  if (channel === 'alpha') packages.push('@deepseek-ai/dsh-session-store')
   const versions = packageVersions(absolute, packages)
   const owner = nearestPackage(absolute)
   if (strict) {
@@ -176,7 +176,7 @@ async function main(argv) {
   }
   const scope = options.channel
     ? `${options.channel} single-channel check complete; the full RC/Alpha matrix was not requested.`
-    : skipped ? 'RC/Alpha matrix is INCOMPLETE.' : 'RC/Alpha matrix is complete.'
+    : skipped ? 'host matrix is INCOMPLETE.' : 'host matrix is complete.'
   if (options.strict && skipped) {
     throw new Error(`strict release mode: ${skipped} supported channel(s) were not tested. `
       + `Provide ${Object.values(CHANNELS).map(channel => channel.variable).join(' / ')} or narrow the supported versions.`)
