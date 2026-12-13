@@ -30,7 +30,7 @@ vm.runInContext(`${source.slice(start + startMarker.length, end)}\nglobalThis.pu
   scrollTimelineToLatest, timelineFollowsLatest, timelineOuterScroller, timelineScroller, timelineScrollTarget,
   hexRadii, buildHoneycomb, buildMentionEdges, hexAvatarLayout,
   memberLabel, memberIdentity, memberTitle, collectDisplayNames, fillDisplayNames, withWorkerRole, objectiveTailOf,
-  worklineFor, worklineTitleLines, boardStats,
+  worklineFor, worklineTitleLines, boardStats, timelineTreeFacts,
   pendingForMember, memberBlockInfo, currentRecovery, recoveryTicket, indexHistory, currentPass, deliveryFacts, deliveryChain, deliverySummary, handoffItems,
 }`, context, { filename: 'client-pure.js' })
 const pure = context.pureApi
@@ -1226,6 +1226,7 @@ test('zh/en dictionaries have parity and cover literal and dynamic UI keys', () 
     validation: ['required', 'quietMs', 'maxWorkersPerRound', 'blockedModel', 'duplicateRule', 'duplicateRuleId', 'alias', 'tooLong', 'tooMany',
       'tooManyWorkers', 'tooManyBytes', 'keywords', 'workers', 'duplicateWorker', 'duplicateWorkerGlobal', 'groupCollision', 'malformed'],
     'sidebar.open': ['overview', 'messages'],
+    'timeline.tree.status': ['pending', 'active', 'paused', 'blocked', 'done', 'retired'],
   }
   for (const [prefix, values] of Object.entries(groups)) for (const value of values) dynamicKeys.push(`${prefix}.${value}`)
   for (const key of new Set([...literalKeys, ...dynamicKeys])) {
@@ -1234,13 +1235,13 @@ test('zh/en dictionaries have parity and cover literal and dynamic UI keys', () 
   }
 })
 
-function createSessionHarness(remote = async () => { throw new Error('unused') }, eventTarget = null, timers = { setTimeout, clearTimeout }, openSession = () => {}) {
+function createSessionHarness(remote = async () => { throw new Error('unused') }, eventTarget = null, timers = { setTimeout, clearTimeout }, openSession = () => {}, openTimeline = () => {}) {
   const componentStart = source.indexOf('function createComponents(')
   const componentEnd = source.indexOf('\nfunction apply(', componentStart)
   assert.ok(componentStart >= 0 && componentEnd > componentStart)
   const snippet = source.slice(componentStart, componentEnd).replace(
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction }',
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, StartBoard, Composer, MemberCard, LegacyBoard, HoneycombNode, DiscussionAvatar, Tabs, SidebarAction, SidebarMenuAction }',
+    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction, TimelineOverview }',
+    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, StartBoard, Composer, MemberCard, LegacyBoard, HoneycombNode, DiscussionAvatar, Tabs, SidebarAction, SidebarMenuAction, TimelineOverview }',
   )
   let hooks = [], cursor = 0, pendingEffects = []
   const depsChanged = (a, b) => !a || !b || a.length !== b.length || a.some((value, index) => !Object.is(value, b[index]))
@@ -1271,7 +1272,7 @@ function createSessionHarness(remote = async () => { throw new Error('unused') }
     ...(eventTarget && { addEventListener: eventTarget.addEventListener.bind(eventTarget),
       removeEventListener: eventTarget.removeEventListener.bind(eventTarget) }),
     dispatchEvent: event => { events.push(event); return eventTarget?.dispatchEvent(event) } })
-  const components = factory(React, key => key, remote, openSession)
+  const components = factory(React, key => key, remote, openSession, openTimeline)
   const render = (component, props, reset = false) => {
     if (reset) { for (const hook of hooks) hook?.cleanup?.(); hooks = [] }
     cursor = 0; pendingEffects = []
@@ -1292,6 +1293,97 @@ function createSessionHarness(remote = async () => { throw new Error('unused') }
   const textarea = tree => findAll(tree, node => node.type === 'textarea')[0]
   return { render, textarea, findAll, components, events }
 }
+
+test('Timeline summary reads the active tree and counts only visible leaf tasks', () => {
+  const facts = pure.timelineTreeFacts({ tasks: [
+    { id: 'root', parent: null, status: 'active' },
+    { id: 'done', parent: 'root', status: 'done' },
+    { id: 'pending', parent: 'root', status: 'pending' },
+    { id: 'group', parent: null, status: 'done' },
+    { id: 'child', parent: 'group', status: 'done' },
+    { id: 'retired', parent: null, status: 'retired' },
+  ] })
+  assert.equal(facts.done, 2)
+  assert.equal(facts.total, 3)
+  assert.equal(facts.tasks.length, 5)
+  assert.deepEqual(Array.from(facts.children.get(null), task => task.id), ['root', 'group'])
+  assert.ok(facts.parents.has('root') && facts.parents.has('group'))
+  assert.equal(facts.parents.has('done'), false)
+})
+
+test('overview mounts the real Timeline projection only on overview and task buttons open its native page', () => {
+  const board = boardFixture(), reads = [], opened = []
+  const timeline = { activeTreeId: 'tree-live', trees: [
+    { id: 'tree-old', title: 'Older tree', tasks: [{ id: 'old', parent: null, title: 'Old task', status: 'done', done: [1, 1] }] },
+    { id: 'tree-live', title: 'Live tree', tasks: [
+      { id: 'root', parent: null, title: 'Parent task', status: 'active', done: [0, 1] },
+      { id: 'done', parent: 'root', title: 'Done child', status: 'done', done: [1, 1] },
+      { id: 'next', parent: 'root', title: 'Next child', status: 'pending', done: [0, 1] },
+      { id: 'retired', parent: null, title: 'Retired task', status: 'retired', done: [0, 1] },
+    ] },
+  ] }
+  const ui = createSessionHarness(async () => { throw new Error('unused') }, null, { setTimeout, clearTimeout }, () => {}, (...args) => opened.push(args))
+  const useProjection = key => { reads.push(key); return key === 'agySwarm' ? board : timeline }
+  let tree = ui.render(ui.components.SessionPage, { sessionId: 'session-A', useProjection }, true)
+  const widget = ui.findAll(tree, node => node.type === ui.components.TimelineOverview)[0]
+  assert.ok(widget, 'overview mounts the Timeline summary')
+  assert.deepEqual(reads, ['agySwarm'], 'the child projection is not read by the parent render')
+  ui.findAll(tree, node => node.props?.className === 'agy-session-toolbar')[0].props.children[0].props.onChange('graph')
+  tree = ui.render(ui.components.SessionPage, { sessionId: 'session-A', useProjection })
+  assert.equal(ui.findAll(tree, node => node.type === ui.components.TimelineOverview).length, 0, 'other tabs unmount the summary')
+  assert.deepEqual(reads, ['agySwarm', 'agySwarm'], 'other tabs never request the Timeline projection')
+
+  const summary = ui.render(ui.components.TimelineOverview, widget.props, true)
+  assert.deepEqual(reads, ['agySwarm', 'agySwarm', 'timeline'])
+  const section = ui.findAll(summary, node => node.props?.className === 'agy-overview-section agy-handoff agy-timeline-tree')[0]
+  assert.equal(section.props['aria-label'], 'timeline.tree.title')
+  assert.equal(ui.findAll(summary, node => node.type === 'button' && node.props.children?.includes?.('Older tree')).length, 0, 'the active tree wins')
+  const nodes = ui.findAll(summary, node => node.type === 'button' && node.props['data-task-id'])
+  assert.deepEqual(nodes.map(node => node.props['data-task-id']), ['root', 'done', 'next'])
+  assert.ok(nodes.every(node => !node.props.disabled && typeof node.props.onClick === 'function'), 'native buttons are keyboard focusable and activatable')
+  nodes.find(node => node.props['data-task-id'] === 'next').props.onClick()
+  assert.deepEqual(opened, [['session-A', 'tree-live', 'next']])
+  const facts = ui.findAll(summary, node => node.props?.className === 'agy-handoff-facts').map(node => node.props.children.join(''))
+  assert.ok(facts.includes('timeline.tree.progress'), 'the tree exposes its localized leaf-progress summary')
+  assert.ok(facts.includes('1/1'), 'the done child renders its actual done tuple from the projection')
+
+  for (const projected of [undefined, { trees: [] }]) {
+    const empty = ui.render(ui.components.TimelineOverview, { useProjection: () => projected, onOpen() {} }, true)
+    assert.equal(ui.findAll(empty, node => node.type === 'p' && node.props.children.includes('timeline.tree.empty')).length, 1)
+    assert.equal(ui.findAll(empty, node => node.type === 'p' && node.props.children.includes('timeline.tree.emptyHint')).length, 1)
+  }
+
+  const deepTasks = Array.from({ length: 6 }, (_, index) => ({
+    id: `deep-${index}`, parent: index === 0 ? null : `deep-${index - 1}`, title: `Deep ${index}`, status: 'pending', done: [0, 1],
+  }))
+  const deep = ui.render(ui.components.TimelineOverview, {
+    useProjection: () => ({ activeTreeId: 'deep', trees: [{ id: 'deep', title: 'Deep tree', tasks: deepTasks }] }), onOpen() {},
+  }, true)
+  assert.equal(ui.findAll(deep, node => node.type === 'button' && node.props['data-task-id']).length, 4, 'deep indentation stays bounded in the narrow rail')
+  assert.equal(ui.findAll(deep, node => node.props?.className === 'agy-timeline-tree-more').length, 1, 'the native Timeline link accounts for the remaining tasks')
+})
+
+test('the production Timeline opener calls the Host sidebar API without inventing a task deep link', () => {
+  let client
+  const marker = 'const { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction } = createComponents(React, t, remoteCall, openSession, openTimeline)'
+  assert.ok(source.includes(marker))
+  const instrumented = source.replace(marker, `globalThis.__testOpenTimeline = openTimeline\n  ${marker}`)
+  const calls = []
+  const sandbox = { console, window: { __ModuleLoader__: { load({ factory }) { client = factory(() => ({})) } } } }
+  vm.runInNewContext(instrumented, sandbox, { filename: clientPath })
+  client.apply({
+    effect() {}, inject() {},
+    locale: { register() {}, bind() { return key => key } },
+    slots: { inject() {} }, remote: {},
+    get(name) {
+      if (name === 'sidebarRight') return { openTabIn: (...args) => calls.push(args) }
+      return null
+    },
+  })
+  sandbox.__testOpenTimeline('session-A', 'tree-A', 'task-A')
+  assert.deepEqual(calls, [['session-A', 'timeline']], 'the public Host navigation opens the native Timeline page')
+  assert.throws(() => sandbox.__testOpenTimeline(''), /sidebarRight\.openTabIn is unavailable/)
+})
 
 test('removing a private recipient disables sending and keeps the draft away from public destinations', async () => {
   const { render, components, textarea, findAll } = createSessionHarness()
@@ -1738,7 +1830,7 @@ function createSettingsHarness(remoteCall) {
   const componentStart = source.indexOf('function createComponents(')
   const componentEnd = source.indexOf('\nfunction apply(', componentStart)
   const snippet = source.slice(componentStart, componentEnd).replace(
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction }',
+    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction, TimelineOverview }',
     'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, TaskTypePicker, TemplatePicker, Field, RouteSelect }',
   )
   let hooks = [], cursor = 0, pendingEffects = [], tree, language = 'zh'
