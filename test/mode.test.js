@@ -208,3 +208,21 @@ test('Remote setMode validates the root Session, flushes, and reports the saved 
   const disabled = new SwarmRemote(f.ctx, f.rt, () => ({ rules: [] }), () => {}, undefined)
   await assert.rejects(disabled.setMode({ sessionId: 'root', enabled: true }), /automation is unavailable/)
 })
+
+test('an unauthorized rule route surfaces on the board instead of vanishing into the log', async t => {
+  const f = fixture(t, { rules: [{ id: 'api', name: 'API', enabled: true, match: 'any', keywords: ['api'],
+    taskTypes: [], workers: [{ name: 'api-worker', brief: 'Fix API', provider: 'test', model: 'fast' }] }] })
+  // The user never authorized any child route, so the pinned rule route is refused.
+  f.append(f.root.session, 'subagent/model-selection-policy', { allowedModels: [] })
+  f.enable(true)
+  await f.auto.maybeStart(f.root, userMessage('Fix API'))
+
+  assert.equal(f.inbox.length, 0, 'nothing is injected into the transcript')
+  assert.equal(f.warnings.length, 1, 'the host log still records the failure')
+  const board = f.board()
+  assert.ok(board, 'the failure is visible on the board')
+  assert.equal(board.phase, 'stopped')
+  const notice = board.posts.find(post => post.kind === 'notice')
+  assert.match(notice.text, /自动建队失败/)
+  assert.match(notice.text, /\/swarm model/)
+})

@@ -875,3 +875,32 @@ test('a reopened coordinator with the same session id gets a fresh job while old
   assert.equal(f.rt.busy(reopened), false)
   assert.ok(f.rt.timers.has(f.read().id))
 })
+
+test('an unauthorized child model turns the failed auto start into a visible board notice', async t => {
+  const f = fixture(t, undefined, 60_000, false)
+  const error = new Error('This session has no authorized DSH child model route for test/fast. Reassign without route …')
+
+  // A model/authorization failure must be visible: log-only failures look like a plugin with no team.
+  f.rt.noteAutoFailure(f.root, 'Fix the flaky test', error)
+  const board = f.read()
+  assert.ok(board, 'the failure leaves a board behind')
+  assert.equal(board.phase, 'stopped', 'a terminal board never blocks the next round')
+  const notice = board.posts.find(post => post.kind === 'notice')
+  assert.ok(notice, 'the board carries one system notice')
+  assert.match(notice.text, /自动建队失败/)
+  // Both ways out must be spelled out, the free one first.
+  assert.match(notice.text, /不传 route/)
+  assert.match(notice.text, /继承协调者模型/)
+  assert.match(notice.text, /\/swarm model/)
+
+  // The same failure must not keep appending notices.
+  const count = board.posts.filter(post => post.kind === 'notice').length
+  f.rt.noteAutoFailure(f.root, 'Fix the flaky test', error)
+  assert.equal(f.read().posts.filter(post => post.kind === 'notice').length, count, 'no duplicate notices')
+})
+
+test('an unrelated auto start failure stays log-only and leaves no board', async t => {
+  const f = fixture(t, undefined, 60_000, false)
+  f.rt.noteAutoFailure(f.root, 'Fix the flaky test', new Error('Model is absent from the selected provider’s DSH model catalog.'))
+  assert.equal(f.read(), null, 'catalog and configuration failures keep the previous behaviour')
+})

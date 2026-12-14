@@ -109,6 +109,9 @@ export class SwarmAutoStart {
       if (!controller.signal.aborted && !this.rt.closed) {
         this.failed.set(agent, { boardId: previousId, error })
         this.rt.ctx.logger.warn('agy-swarm auto start: ' + String(error?.message ?? error).slice(0, 400))
+        // A failure that only reaches the log looks like a plugin with no team. Put it on the board
+        // so the user and the agent can both see why, and what to do instead.
+        try { this.rt.noteAutoFailure?.(agent, objective, error) } catch { /* the log line above stands */ }
       }
     }).finally(() => {
       if (this.starts.get(agent)?.controller === controller) this.starts.delete(agent)

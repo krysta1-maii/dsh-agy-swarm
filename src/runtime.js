@@ -22,6 +22,29 @@ const blocks = text => [{ type: 'text', text }]
 const isChild = member => member.role === 'worker' || member.role === 'verifier'
 const sameRoute = (a, b) => a && b && a.provider === b.provider && a.model === b.model
 const sameEffort = (a, b) => (a?.reasoningEffort ?? undefined) === (b?.reasoningEffort ?? undefined)
+
+/**
+ * Board text for an automatic staffing failure.
+ *
+ * The notice has to be actionable on its own: it names the refused route, the coordinator model the
+ * members could inherit for free, and the human-gated way to allow other models.
+ */
+function autoFailureText(root, error) {
+  const current = root.model.current()
+  const inherited = current?.provider && current?.model ? `${current.provider}/${current.model}` : '协调者当前模型'
+  const reason = String(error?.message ?? error).replace(/\s+/g, ' ').trim().slice(0, 300)
+  return `自动建队失败，本轮没有开班。原因：${reason}\n解法一（无需授权）：不传 route 重新派活，成员会继承协调者模型 ${inherited}。\n解法二（要用别的模型）：让用户在设置里或运行 /swarm model 勾选允许的子代理模型，然后再发一次。`
+}
+
+/**
+ * The one failure worth turning into a board notice: the session has no authorized child model
+ * route. Catalog misses and blocked models stay log-only — they are configuration, and the
+ * existing behaviour of leaving no board behind is what tests and users already expect.
+ */
+function isStaffingDiagnosable(error) {
+  const message = String(error?.message ?? error)
+  return /no authorized DSH child model route/i.test(message)
+}
 const faultText = error => String(error?.message ?? error).slice(0, 400)
 
 export class SwarmRuntime {
@@ -118,6 +141,37 @@ export class SwarmRuntime {
     if (active) this.roundNotes.delete(active.id)
     if (active?.phase === 'active') this.ctx.logger.warn('agy-swarm: replaced idle active board ' + active.id)
     return board
+  }
+
+  /**
+   * Surface an automatic staffing failure on the board instead of only in the host log.
+   *
+   * A failure that only reaches `logger.warn` renders as "swarm is on, but the board has no team",
+   * which reads like a broken plugin; the agent then retries `swarm_assign` with an explicit route
+   * and hits the authorization error. A terminal board carrying one notice post reuses the normal
+   * rendering path, is visible to `swarm_board`, and never blocks the next round: `boardIsLive`
+   * only treats an active, recent board as live.
+   */
+  noteAutoFailure(root, objective, error) {
+    try {
+      if (this.closed || this.ctx.agents.get(root.id) !== root) return
+      // Only model/authorization problems deserve a board notice. A cancelled, disposed or
+      // round-changed preflight is a race, not something the user must act on — writing there
+      // would leave a stray board behind every interrupted start.
+      if (!isStaffingDiagnosable(error)) return
+      const current = this.board(root)
+      if (current?.phase === 'active') return
+      const text = autoFailureText(root, error)
+      if (current?.phase === 'stopped' && current.posts.some(post => post.kind === 'notice' && post.text === text)) return
+      const base = openBoard(root, objective)
+      const board = { ...base, phase: 'stopped',
+        posts: [...base.posts, { no: base.posts.length + 1, at: new Date().toISOString(),
+          from: 'system', to: [], kind: 'notice', text }] }
+      this.appendRecord(root.session, EVENT, { version: 1, rootId: root.id, boardId: board.id, open: board })
+    } catch (failure) {
+      // Never let the diagnosis replace the original failure.
+      this.ctx.logger.warn('agy-swarm: could not record the auto start failure: ' + faultText(failure))
+    }
   }
 
   /**
