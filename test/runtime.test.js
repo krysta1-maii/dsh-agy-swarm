@@ -567,10 +567,10 @@ test('explicit model choices respect a supplied allowlist even for the current r
   const signal = new AbortController().signal
   const route = f.root.model.current()
   f.rt.projection = { stateOf: () => ({ allowedRoutes: [] }) }
-  // The rejection must name the only reachable remedy and rule out the dead end agents kept
-  // trying (re-sending the route through swarm_assign). Both clauses are load-bearing.
+  // The rejection must offer the zero-cost way out (inherit the coordinator model), name the
+  // human-gated alternative, and rule out the dead end agents kept trying (re-sending route).
   await assert.rejects(f.rt.validateRoute(f.root, route, signal),
-    /no authorized DSH child model route[\s\S]*ask the user to run \/swarm model[\s\S]*cannot grant/)
+    /no authorized DSH child model route[\s\S]*Reassign without route[\s\S]*inherit the coordinator model[\s\S]*ask the user to run \/swarm model[\s\S]*cannot grant/)
   f.rt.projection = { stateOf: () => ({ allowedRoutes: null }) }
   const changed = { ...route, reasoningEffort: 'low' }
   await f.rt.validateRoute(f.root, changed, signal)
