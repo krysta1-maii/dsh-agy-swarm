@@ -2,6 +2,8 @@
 
 给 DeepSeek Harness 插件式多 Agent 协作：当前会话当协调者，按规则拉子 Agent 并行干活，公共消息板沟通，独立验证者验收，全部通过才收尾。
 
+> 📺 **演示视频**：[鲸群 · 欢乐小剧场](https://www.bilibili.com/video/BV1qkCRz5E4Z)（B 站，完整走一遍组队、发帖、独立验收到收尾）
+
 ![概览页](docs/images/session-overview.png)
 
 > 截图为真实客户端组件的离线预览（演示数据），不是示意图。
