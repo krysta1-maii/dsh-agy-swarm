@@ -56,6 +56,7 @@ const SCHEMA = {
         model: 'string',
         reasoningEffort: 'string (optional)',
       },
+      routeOrigin: 'explicit | default | inherited (optional for legacy boards)',
       pendingRoute: 'boolean (optional)',
       deliveryHold: 'capacity | closing | null (optional)',
       isolated: 'boolean (optional)',

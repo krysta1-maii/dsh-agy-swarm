@@ -28,7 +28,8 @@ const memberSchema = z.object({
   // zod 会剥掉未声明的键，0.7.0 就是因为漏了这一行，plan() 写进去的 displayName
   // 在 apply 与 wire 两处被静默丢弃，界面上永远只显示 @别名。
   displayName: z.string().optional(),
-  cwd: z.string().optional(), route: routeSchema.optional(), pendingRoute: z.boolean().optional(),
+  cwd: z.string().optional(), route: routeSchema.optional(),
+  routeOrigin: z.enum(['explicit', 'default', 'inherited']).optional(), pendingRoute: z.boolean().optional(),
   isolated: z.boolean().optional(), checkout: checkoutSchema.optional(),
   started: z.boolean(), state: z.enum(['waiting', 'working', 'paused', 'killed']),
   cursor: z.number().int().nonnegative(), report: z.number().int().nonnegative(),
@@ -60,6 +61,9 @@ export const projection = {
   key: KEY, stateVersion: 1, stateSchema,
   init: (header, inherited = 0) => ({ rootId: header.id, inherited, checkout: null, allowedRoutes: null, board: null }),
   apply(state, event) {
+    // Legacy DSH releases recorded the allowlist in the Session. Current releases
+    // keep it in the Host settings service; runtime.js uses this projection only
+    // when that service is unavailable, so a stale event cannot override it.
     if (event.type === 'subagent/model-selection-policy' && state.allowedRoutes === null) {
       const routes = z.array(routeSchema).safeParse(event.data?.allowedModels)
       return { ...state, allowedRoutes: routes.success ? routes.data : [] }
@@ -158,7 +162,7 @@ export function byName(board, name) {
 }
 
 // Commit all assignments and public briefs before any child can read the board.
-export function plan(board, args, defaultRoute) {
+export function plan(board, args, defaultRoute, defaultOrigin = 'inherited') {
   if (!Array.isArray(args.workers) || !args.workers.length) throw new Error('Supply at least one worker.')
   const existing = new Set(board.members.map(m => m.name))
   const groups = new Set(board.members.map(m => m.group).filter(Boolean))
@@ -186,7 +190,8 @@ export function plan(board, args, defaultRoute) {
       : batchLabel ? `验收 · ${batchLabel}`.slice(0, 24) : ''
     const verifierFields = {
       ...(verifierDisplayName && { displayName: verifierDisplayName }),
-      ...((args.verifier_route || defaultRoute) ? { route: args.verifier_route ?? defaultRoute } : {}),
+      ...((args.verifier_route || defaultRoute) ? { route: args.verifier_route ?? defaultRoute,
+        routeOrigin: args.verifier_route ? 'explicit' : defaultOrigin } : {}),
     }
     const check = member(reviewer, 'verifier',
       `Independently verify ${targets}. Inspect actual artifacts and exercise the stated acceptance criteria. Send a separate verdict with evidence for each current report. Report defects to its author.`,
@@ -198,7 +203,10 @@ export function plan(board, args, defaultRoute) {
       const fields = { reviewer, briefNo: board.posts.length + posts.length + 1 }
       // 显示名只是 UI 标签；协议仍用 @name。
       if (spec.displayName) fields.displayName = String(spec.displayName).slice(0, 24)
-      if (spec.route || defaultRoute) fields.route = spec.route ?? defaultRoute
+      if (spec.route || defaultRoute) {
+        fields.route = spec.route ?? defaultRoute
+        fields.routeOrigin = spec.route ? 'explicit' : defaultOrigin
+      }
       if (spec.group) {
         fields.group = validAlias(spec.group)
         if (existing.has(fields.group)) throw new Error(`Group collides with member @${fields.group}.`)

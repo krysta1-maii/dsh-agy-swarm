@@ -21,7 +21,7 @@ function toolHarness(channel) {
   }
   if (channel === 'alpha') ctx.tools.include = registry => { include = registry }
   const rt = { locate: located, roundNote: () => '', current: (_, id) => active && board.id === id ? board : undefined,
-    async validateRoute() {}, validateAssignments() {}, async publish() {},
+    async validateRoute() {}, async resolveDefaultRoute() { return { origin: 'inherited' } }, validateAssignments() {}, async publish() {},
     require(agent, roles) {
       const found = located(agent)
       if (!found || !roles.includes(found.member.role)) throw Error('Role unavailable')

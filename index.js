@@ -179,7 +179,7 @@ export async function apply(ctx, config) {
         if (route && (route.provider !== f.member.route?.provider || route.model !== f.member.route?.model
           || route.reasoningEffort !== f.member.route?.reasoningEffort)) {
           rt.change(f.root, f.board.id, { update: [{ id: agent.id, route: { provider: route.provider, model: route.model,
-            ...(route.reasoningEffort && { reasoningEffort: route.reasoningEffort }) } }] })
+            ...(route.reasoningEffort && { reasoningEffort: route.reasoningEffort }) }, routeOrigin: 'explicit' }] })
         }
       })
       return

@@ -5,7 +5,7 @@ import { command } from '../index.js'
 import { byName, message, note, plan, projection } from '../src/board.js'
 import { normalizeConfig } from '../src/config.js'
 import { SwarmRuntime } from '../src/runtime.js'
-import { switchModel } from '../src/tools.js'
+import { registerSwarmTools, switchModel } from '../src/tools.js'
 
 function fixture(t, start, quietMs = 60_000, manual = true, config = {}) {
   const session = { header: { id: 'root' } }
@@ -567,14 +567,202 @@ test('explicit model choices respect a supplied allowlist even for the current r
   const signal = new AbortController().signal
   const route = f.root.model.current()
   f.rt.projection = { stateOf: () => ({ allowedRoutes: [] }) }
-  // The rejection must offer the zero-cost way out (inherit the coordinator model), name the
-  // human-gated alternative, and rule out the dead end agents kept trying (re-sending route).
+  // Even the legacy fallback points to DSH's current discovery tool and settings page.
   await assert.rejects(f.rt.validateRoute(f.root, route, signal),
-    /no authorized DSH child model route[\s\S]*Reassign without route[\s\S]*inherit the coordinator model[\s\S]*ask the user to run \/swarm model[\s\S]*cannot grant/)
+    /no authorized DSH child model route[\s\S]*list_subagent_models[\s\S]*允许 Agent 为子智能体选择模型[\s\S]*Omitting route[\s\S]*inherit the coordinator model/)
   f.rt.projection = { stateOf: () => ({ allowedRoutes: null }) }
   const changed = { ...route, reasoningEffort: 'low' }
   await f.rt.validateRoute(f.root, changed, signal)
   assert.deepEqual(f.resolvedRoutes, [changed])
+})
+
+test('the live Host model selection authorizes routes without a legacy Session policy event', async t => {
+  const f = fixture(t, undefined, 60_000, false)
+  const route = { provider: 'lingji', model: 'moma/kimi-k3.1-pro', reasoningEffort: 'max' }
+  let allowed = [route]
+  f.ctx.get = name => name === 'subagentModelSelection'
+    ? { allowedRoutes: () => allowed } : undefined
+  f.ctx.llm.listModels = async provider => provider === route.provider ? [{ id: route.model }] : []
+  // Reproduce the current DSH layout: the Host setting is populated, while the
+  // retired Session event never appeared in the projection.
+  f.rt.projection = { stateOf: () => ({ allowedRoutes: null }) }
+  await f.rt.validateRoute(f.root, route, new AbortController().signal)
+  assert.deepEqual(f.resolvedRoutes, [route])
+
+  // The next delegation must sample another non-empty Host list instead of caching the grant.
+  allowed = [{ provider: 'lingji', model: 'moma/deepseek-latest-flash' }]
+  await assert.rejects(f.rt.validateRoute(f.root, route, new AbortController().signal),
+    /no authorized DSH child model route/)
+})
+
+test('the live Host model selection supersedes a stale legacy Session grant', async t => {
+  const f = fixture(t, undefined, 60_000, false)
+  const route = { provider: 'test', model: 'fast' }
+  // The fixture's legacy projection allows test/fast. A current Host service
+  // returning undefined means selection is disabled: only the parent route remains.
+  f.ctx.get = name => name === 'subagentModelSelection'
+    ? { allowedRoutes: () => undefined } : undefined
+  await assert.rejects(f.rt.validateRoute(f.root, route, new AbortController().signal),
+    /no authorized DSH child model route/)
+  const inherited = { ...f.root.model.current(), reasoningEffort: 'low' }
+  await f.rt.validateRoute(f.root, inherited, new AbortController().signal)
+  assert.deepEqual(f.resolvedRoutes, [inherited])
+})
+
+test('invalid live Host model selection errors propagate without legacy fallback', async t => {
+  const f = fixture(t, undefined, 60_000, false)
+  const failure = Object.assign(new Error('enabled subagent model selection requires at least one allowed model'), {
+    code: 'INVALID_MODEL_SELECTION_SETTINGS',
+  })
+  f.ctx.get = name => name === 'subagentModelSelection' ? {
+    allowedRoutes() { throw failure },
+    defaultRoute() { throw new Error('defaultRoute must not mask an authorization settings error') },
+  } : undefined
+  assert.throws(() => f.rt.assertRouteAuthorized(f.root, { provider: 'test', model: 'fast' }), error => error === failure)
+})
+
+test('the Host setting is the only grant and no human channel widens it', async t => {
+  const f = fixture(t, undefined, 60_000, false)
+  f.ctx.get = name => name === 'subagentModelSelection' ? {
+    allowedRoutes: () => undefined,
+    defaultRoute: () => undefined,
+  } : undefined
+  await assert.rejects(f.rt.validateRoute(f.root, { provider: 'test', model: 'fast' },
+    new AbortController().signal), /no authorized DSH child model route/)
+  const inherited = { ...f.root.model.current(), reasoningEffort: 'low' }
+  await f.rt.validateRoute(f.root, inherited, new AbortController().signal)
+  assert.deepEqual(f.resolvedRoutes, [inherited])
+
+  // Legacy DSH without the Host service falls back to the recorded Session list. The list still
+  // authorizes its own routes, and nothing else does — a human command cannot widen it.
+  const legacy = fixture(t, undefined, 60_000, false)
+  legacy.rt.projection = { stateOf: () => ({ allowedRoutes: null }) }
+  await assert.rejects(legacy.rt.validateRoute(legacy.root, { provider: 'test', model: 'fast' },
+    new AbortController().signal), /no authorized DSH child model route/)
+  const listed = fixture(t, undefined, 60_000, false)
+  listed.rt.projection = { stateOf: () => ({ allowedRoutes: [{ provider: 'test', model: 'fast' }] }) }
+  await listed.rt.validateRoute(listed.root, { provider: 'test', model: 'fast' }, new AbortController().signal)
+  assert.deepEqual(listed.resolvedRoutes, [{ provider: 'test', model: 'fast' }])
+})
+
+test('an omitted route names the DSH default child model when one is configured', t => {
+  const f = fixture(t, undefined, 60_000, false)
+  const fallback = { provider: 'test', model: 'fast' }
+  f.ctx.get = name => name === 'subagentModelSelection' ? {
+    allowedRoutes: () => [],
+    defaultRoute: () => fallback,
+  } : undefined
+  let failure
+  try { f.rt.assertRouteAuthorized(f.root, f.root.model.current()) } catch (error) { failure = error }
+  assert.ok(failure)
+  assert.match(failure.message, /Omitting route makes members use the DSH default child model \(test\/fast\)/)
+  assert.doesNotMatch(failure.message, /inherit the coordinator model/)
+  assert.match(failure.message, /list_subagent_models/)
+  assert.match(failure.message, /DSH setting/)
+  assert.doesNotMatch(failure.message, /\/swarm model/)
+
+  f.rt.noteAutoFailure(f.root, 'Use the configured default', failure)
+  const notice = f.read().posts.find(post => post.kind === 'notice')
+  assert.match(notice.text, /使用 DSH 默认子代理模型 test\/fast/)
+  assert.doesNotMatch(notice.text, /继承协调者模型/)
+  assert.match(notice.text, /list_subagent_models/)
+  assert.match(notice.text, /允许 Agent 为子智能体选择模型/)
+  assert.doesNotMatch(notice.text, /\/swarm model/)
+})
+
+test('automatic staffing preflights and activates route-less members on the Host default', async t => {
+  const f = fixture(t, undefined, 60_000, false)
+  const fallback = { provider: 'test', model: 'fast' }
+  f.ctx.get = name => name === 'subagentModelSelection' ? {
+    allowedRoutes() { throw new Error('a Host default must not be checked as an explicit selection') },
+    defaultRoute: () => fallback,
+  } : undefined
+  const result = await f.rt.startConfigured(f.root, 'Fix API using the default', [], {
+    rules: [{ id: 'default', name: 'Default', keywords: ['fix'], workers: [
+      { name: 'defaulted', brief: 'Use the Host default', provider: '', model: '' },
+    ] }],
+  })
+  assert.deepEqual(byName(result.board, 'defaulted').route, fallback)
+  assert.deepEqual(byName(result.board, 'verifier').route, fallback)
+  assert.equal(byName(result.board, 'defaulted').routeOrigin, 'default')
+  assert.equal(byName(result.board, 'verifier').routeOrigin, 'default')
+  assert.deepEqual(f.starts.find(start => start.label === '@defaulted')?.agentOptions, fallback)
+  assert.deepEqual(f.resolvedRoutes, [fallback])
+  await f.publish(message(f.read(), 'user', '@defaulted continue on the configured default'))
+  assert.equal(f.sent.length, 1, 'a Host default is not rechecked as an explicit selection')
+})
+
+test('manual swarm_assign activates route-less members on the same Host default', async t => {
+  const f = fixture(t)
+  const fallback = { provider: 'test', model: 'fast' }
+  f.ctx.get = name => name === 'subagentModelSelection' ? {
+    allowedRoutes() { throw new Error('a Host default must not be checked as an explicit selection') },
+    defaultRoute: () => fallback,
+  } : undefined
+  const tools = new Map()
+  f.ctx.tools = {
+    register(tool, options) { tools.set(tool.name, { tool, options }) },
+    guard() {}, get() { return undefined },
+  }
+  f.ctx.systemPrompt = { section() {}, getSectionOrder() { return 0 } }
+  registerSwarmTools(f.ctx, f.rt, { mode: { enabled: () => true } })
+  const assignment = tools.get('swarm_assign').tool
+  await assignment.execute({ workers: [{ name: 'defaulted', brief: 'Use the Host default' }] },
+    { agent: f.root, signal: new AbortController().signal })
+  assert.deepEqual(byName(f.read(), 'defaulted').route, fallback)
+  assert.deepEqual(byName(f.read(), 'verifier').route, fallback)
+  assert.equal(byName(f.read(), 'defaulted').routeOrigin, 'default')
+  assert.equal(byName(f.read(), 'verifier').routeOrigin, 'default')
+  assert.deepEqual(f.starts.find(start => start.label === '@defaulted')?.agentOptions, fallback)
+  assert.deepEqual(f.resolvedRoutes, [fallback])
+})
+
+test('revoking an explicit route blocks a persisted unstarted member without advancing its cursor', async t => {
+  const f = fixture(t)
+  const selected = { provider: 'test', model: 'fast', reasoningEffort: 'max' }
+  const parent = { provider: 'test', model: 'base' }
+  let allowed = [selected, parent]
+  f.ctx.get = name => name === 'subagentModelSelection' ? {
+    allowedRoutes: () => allowed,
+    defaultRoute: () => undefined,
+  } : undefined
+  const delta = plan(f.read(), { workers: [{ name: 'revoked', brief: 'Persist before revocation', route: selected }] })
+  f.rt.change(f.root, f.read().id, delta)
+  const member = byName(f.read(), 'revoked')
+  assert.equal(member.routeOrigin, 'explicit')
+  assert.equal(member.cursor, 0)
+  allowed = [parent]
+  await f.rt.deliver(f.root, f.read().id)
+  const revoked = byName(f.read(), 'revoked')
+  assert.equal(f.starts.length, 0)
+  assert.equal(revoked.state, 'paused')
+  assert.equal(revoked.cursor, 0)
+  assert.match(revoked.fault, /no authorized DSH child model route/)
+})
+
+test('revoking an explicit route blocks follow-up delivery without advancing a started member', async t => {
+  const f = fixture(t)
+  const selected = { provider: 'test', model: 'fast', reasoningEffort: 'max' }
+  const parent = { provider: 'test', model: 'base' }
+  let allowed = [selected, parent]
+  f.ctx.get = name => name === 'subagentModelSelection' ? {
+    allowedRoutes: () => allowed,
+    defaultRoute: () => undefined,
+  } : undefined
+  await f.rt.validateRoute(f.root, selected, new AbortController().signal)
+  await f.publish(plan(f.read(), { workers: [{ name: 'revoked', brief: 'Start before revocation', route: selected }] }))
+  const started = byName(f.read(), 'revoked')
+  assert.equal(started.started, true)
+  assert.equal(started.routeOrigin, 'explicit')
+  assert.equal(f.starts.length, 1)
+  const cursor = started.cursor
+  allowed = [parent]
+  await f.publish(message(f.read(), 'user', '@revoked do not deliver after revocation'))
+  const revoked = byName(f.read(), 'revoked')
+  assert.equal(f.sent.length, 0)
+  assert.equal(revoked.state, 'paused')
+  assert.equal(revoked.cursor, cursor)
+  assert.match(revoked.fault, /no authorized DSH child model route/)
 })
 
 test('a caught-up member skips the post history; sparse post numbers retain unread deliveries', async t => {
@@ -891,7 +1079,9 @@ test('an unauthorized child model turns the failed auto start into a visible boa
   // Both ways out must be spelled out, the free one first.
   assert.match(notice.text, /不传 route/)
   assert.match(notice.text, /继承协调者模型/)
-  assert.match(notice.text, /\/swarm model/)
+  assert.match(notice.text, /list_subagent_models/)
+  assert.match(notice.text, /允许 Agent 为子智能体选择模型/)
+  assert.doesNotMatch(notice.text, /\/swarm model/)
 
   // The same failure must not keep appending notices.
   const count = board.posts.filter(post => post.kind === 'notice').length

@@ -23,17 +23,31 @@ const isChild = member => member.role === 'worker' || member.role === 'verifier'
 const sameRoute = (a, b) => a && b && a.provider === b.provider && a.model === b.model
 const sameEffort = (a, b) => (a?.reasoningEffort ?? undefined) === (b?.reasoningEffort ?? undefined)
 
+/** Describe the route an omitted explicit selection uses in the current DSH settings. */
+function omittedRouteText(root, selection) {
+  const configured = selection?.defaultRoute?.()
+  if (configured) {
+    const route = `${configured.provider}/${configured.model}`
+    return { english: `use the DSH default child model (${route})`, chinese: `使用 DSH 默认子代理模型 ${route}` }
+  }
+  const current = root.model.current()
+  const inherited = current?.provider && current?.model ? `${current.provider}/${current.model}` : ''
+  return {
+    english: `inherit the coordinator model${inherited ? ` (${inherited})` : ''}`,
+    chinese: `继承协调者模型${inherited ? ` ${inherited}` : ''}`,
+  }
+}
+
 /**
  * Board text for an automatic staffing failure.
  *
- * The notice has to be actionable on its own: it names the refused route, the coordinator model the
- * members could inherit for free, and the human-gated way to allow other models.
+ * The notice has to be actionable on its own: it names the refused route, the default child route
+ * available without explicit selection, and the DSH Host setting that authorizes other models.
  */
-function autoFailureText(root, error) {
-  const current = root.model.current()
-  const inherited = current?.provider && current?.model ? `${current.provider}/${current.model}` : '协调者当前模型'
+function autoFailureText(root, error, selection) {
+  const fallback = omittedRouteText(root, selection)
   const reason = String(error?.message ?? error).replace(/\s+/g, ' ').trim().slice(0, 300)
-  return `自动建队失败，本轮没有开班。原因：${reason}\n解法一（无需授权）：不传 route 重新派活，成员会继承协调者模型 ${inherited}。\n解法二（要用别的模型）：让用户在设置里或运行 /swarm model 勾选允许的子代理模型，然后再发一次。`
+  return `自动建队失败，本轮没有开班。原因：${reason}\n解法一（无需显式路由）：不传 route 重新派活，成员会${fallback.chinese}。\n解法二（要用更多模型）：先调 list_subagent_models 查 DSH 已授权的子代理模型；要在更多模型上开班，去 DSH 设置「允许 Agent 为子智能体选择模型」勾选，然后再发一次。`
 }
 
 /**
@@ -161,7 +175,7 @@ export class SwarmRuntime {
       if (!isStaffingDiagnosable(error)) return
       const current = this.board(root)
       if (current?.phase === 'active') return
-      const text = autoFailureText(root, error)
+      const text = autoFailureText(root, error, this.ctx.get?.('subagentModelSelection'))
       if (current?.phase === 'stopped' && current.posts.some(post => post.kind === 'notice' && post.text === text)) return
       const base = openBoard(root, objective)
       const board = { ...base, phase: 'stopped',
@@ -215,6 +229,7 @@ export class SwarmRuntime {
     }))
     // Reject unauthorized or unavailable configured routes before creating a board.
     await Promise.all([...routes.values()].map(route => this.validateRoute(root, route, signal)))
+    const defaultSelection = await this.resolveDefaultRoute(root, signal)
     signal.throwIfAborted()
     if (!canStart()) throw new Error('Automatic staffing has been turned off.')
     const active = this.board(root)
@@ -228,13 +243,10 @@ export class SwarmRuntime {
     }
     assertRouteAllowed(root.model.current(), policy.blockedModels ?? [])
     for (const route of routes.values()) this.assertRouteAuthorized(root, route)
-    const selection = root.model.current()
-    const defaultRoute = selection && { provider: selection.provider, model: selection.model,
-      ...(selection.reasoningEffort && { reasoningEffort: selection.reasoningEffort }) }
     // open checks round ownership once and invokes prepare synchronously before its first append.
     let delta
     const board = this.open(root, objective, candidate => {
-      delta = plan(candidate, { workers: assignment.workers }, defaultRoute)
+      delta = plan(candidate, { workers: assignment.workers }, defaultSelection.route, defaultSelection.origin)
       // A caller can supply a narrower initial policy. A live edit supersedes it.
       if (initialPolicy.maxWorkersPerRound === policy.maxWorkersPerRound &&
         initialPolicy.blockedModels === policy.blockedModels) this.validateAssignments(candidate, delta, assignment.config)
@@ -275,32 +287,59 @@ export class SwarmRuntime {
     return { board: this.board(root), mode: 'auto' }
   }
 
-  assertRouteAuthorized(root, route, human = false) {
+  assertRouteAuthorized(root, route) {
     assertRouteAllowed(route, this.policy().blockedModels ?? [])
-    const allowed = this.projection.stateOf(root.session).allowedRoutes
-    // An explicit list takes precedence over inheritance. Without one, tools can only reuse
-    // the parent's provider/model; the human /swarm model command can choose another route.
-    if (allowed == null ? !human && !sameRoute(root.model.current(), route) : !allowed.some(r => sameRoute(r, route))) {
-      // Two ways out, and the cheap one first: omitting route inherits the coordinator model and
-      // needs no authorization at all. Only the second one involves the user. The earlier wording
-      // named just the human step, so agents stalled waiting on it instead of simply inheriting.
-      const current = root.model.current()
-      const inherited = current?.provider && current?.model ? `${current.provider}/${current.model}` : 'the coordinator model'
-      throw new Error(`This session has no authorized DSH child model route for ${route.provider}/${route.model}. Reassign without route so members inherit the coordinator model (${inherited}) — that needs no authorization; or ask the user to run /swarm model to allow other models. Passing route cannot grant this authorization.`)
+    // Current DSH keeps this policy in the Host setting and samples it for every
+    // delegation. Its legacy Session event is log-only and may be absent or stale.
+    // Keep the projection only as a compatibility fallback for older DSH releases.
+    const selection = this.ctx.get?.('subagentModelSelection')
+    const allowed = selection
+      ? selection.allowedRoutes()
+      : this.projection.stateOf(root.session).allowedRoutes
+    // The Host setting is the only authority. A route-less worker inherits the coordinator;
+    // anything else must appear in the list, for human commands too.
+    if (allowed == null ? !sameRoute(root.model.current(), route) : !allowed.some(r => sameRoute(r, route))) {
+      const fallback = omittedRouteText(root, selection)
+      throw new Error(`This session has no authorized DSH child model route for ${route.provider}/${route.model}. Call list_subagent_models to see the routes DSH authorizes for child agents; to open workers on more models, check them in the DSH setting "允许 Agent 为子智能体选择模型", then reassign. Omitting route makes members ${fallback.english}.`)
     }
   }
 
-  async validateRoute(root, route, signal, human = false) {
-    if (!route) return
-    this.assertRouteAuthorized(root, route, human)
+  /** Resolve and preflight the Host default used by route-less workers and verifiers. */
+  async resolveDefaultRoute(root, signal) {
+    const configured = this.ctx.get?.('subagentModelSelection')?.defaultRoute?.()
+    if (!configured) {
+      const current = root.model.current()
+      return { origin: 'inherited', route: current && { provider: current.provider, model: current.model,
+        ...(current.reasoningEffort && { reasoningEffort: current.reasoningEffort }) } }
+    }
+    // A Host default replaces inheritance independently of the explicit-selection allowlist.
+    // It is still a concrete child route, so plugin policy and adapter availability apply.
+    assertRouteAllowed(configured, this.policy().blockedModels ?? [])
+    await this.preflightRoute(root, configured, signal)
+    signal.throwIfAborted()
+    assertRouteAllowed(configured, this.policy().blockedModels ?? [])
+    const latest = this.ctx.get?.('subagentModelSelection')?.defaultRoute?.()
+    if (!sameRoute(latest, configured)) {
+      throw new Error('The DSH default child model changed while preparing the team. Retry with the current settings.')
+    }
+    return { origin: 'default', route: configured }
+  }
+
+  async preflightRoute(root, route, signal) {
     const current = root.model.current()
     if (sameRoute(current, route) && sameEffort(current, route)) return
     const catalog = await waitWithSignal(signal, () => this.ctx.llm.listModels(route.provider))
     signal.throwIfAborted()
     if (!catalog.some(m => m.id === route.model)) throw new Error('Model is absent from the selected provider’s DSH model catalog.')
     await waitWithSignal(signal, () => this.ctx.llm.resolveCallConfig(route, signal))
+  }
+
+  async validateRoute(root, route, signal) {
+    if (!route) return
+    this.assertRouteAuthorized(root, route)
+    await this.preflightRoute(root, route, signal)
     // Policy may have changed while the provider catalog or call config was in flight.
-    this.assertRouteAuthorized(root, route, human)
+    this.assertRouteAuthorized(root, route)
   }
 
   /** A member is blocked when either its projected or its distinct live route is blocked. */
@@ -308,8 +347,17 @@ export class SwarmRuntime {
     const liveRoute = member.started ? this.ctx.agents.get(member.id)?.model?.current?.() : undefined
     const effectiveRoute = member.route ?? liveRoute ?? root.model.current()
     assertRouteAllowed(effectiveRoute, this.policy().blockedModels ?? [])
+    // Explicit selections remain subject to the live Host list on every activation and
+    // follow-up. Default and inherited routes are not explicit selections. Legacy boards
+    // have no origin marker: a route different from the coordinator fails closed as explicit.
+    const origin = member.routeOrigin ?? (member.route && !sameRoute(member.route, root.model.current())
+      ? 'explicit' : 'inherited')
+    if (isChild(member) && origin === 'explicit' && member.route) {
+      this.assertRouteAuthorized(root, member.route)
+    }
     if (liveRoute && !sameRoute(liveRoute, effectiveRoute)) {
       assertRouteAllowed(liveRoute, this.policy().blockedModels ?? [])
+      if (isChild(member)) this.assertRouteAuthorized(root, liveRoute)
     }
   }
 

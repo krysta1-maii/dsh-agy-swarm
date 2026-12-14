@@ -2,6 +2,16 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.6 · 2026-12-14 · 正式版
+
+- **修掉一个把自己锁死的授权门 bug（用户报的「恶性」）。** 鲸群一直从 Session 事件投影 `subagent/model-selection-policy` 读「允许的子代理模型名单」，但当前 DSH 已经把这个事件降级成仅日志的遗留记录——`@deepseek-ai/dsh-tool-subagent` 的 `src/model-selection-state.ts` 原文写着「Current releases neither append nor read it: delegation reads the Host setting at each call」。于是新会话里那个投影**恒为 `null`**，鲸群一律走「只能继承协调者模型」分支：用户明明在设置页勾了 `lingji/moma/kimi-k3.1-pro`，`swarm_assign` 照样报 `no authorized DSH child model route`。以前没被发现，是因为「协调者=目标模型」这条路径本来就不需要授权，把 bug 完全遮住了；连报错都还在劝用户「再去设置里勾一次」。
+- 现在名单唯一来源是 DSH 的 Host 服务 `ctx.get('subagentModelSelection').allowedRoutes()`，**每次委派实时采样**；只有服务缺失（老 DSH）才回退旧投影。名单里的模型直接放行，不再要求与协调者同模型。
+- **`human` 授权通道整个删掉。** 原来 `/swarm model` 带 `human=true` 可以绕过名单，但在当前 DSH 下绕过也没用——DSH 自己会在 spawn 阶段拒；留着就是一条看着能走、实际走不通的第二条路。现在设置页是唯一权威，人类命令同样受限（`/swarm model` 本身保留，它只管换模，不再兼「授权」）。按「如无必要，勿增实体」删掉，不留兼容分支。
+- **规则建队的默认路由改为真正读 Host `defaultModel`。** 上一个修复里 `omittedRouteText()` 承诺「不传 route 就用 DSH 默认子模型」，但 `plan()` 与激活路径仍用协调者模型，文案与实际不符。新增 `resolveDefaultRoute()`：有 Host 默认就用它（并做黑名单、模型目录、并发变更三重预检），没有才继承协调者；新增 `routeOrigin`（`explicit` / `default` / `inherited`）写进成员投影，让「这个模型是谁选的」变成可判定的事实而不是猜测。
+- **补三条授权绕过。** ① 已启动成员的显式路由在每次激活与投递前按实时名单重校（原来只在建队时校验一次，Host 撤销后仍能继续用）；② 替补验收者补写 `routeOrigin`，老看板没有该字段时按「与协调者不同即显式」失败闭合，不会被误判成继承而放行；③ 冷恢复应用 `pendingRoute` 前先按当前策略校验，被撤销就不应用。
+- 已知限制：Host 撤销某模型后，**已经 spawn 出去的成员**不会跟着换模型——撤回等于杀进程，DSH 自己也只在 spawn 阶段把关。这条写在这里而不是假装能处理。
+- 验证：`npm run check` exit 0；`npm run release:check` PASS（0.9.6 与 lockfile 同步）；默认套件 **330 项 301 通过 / 0 失败 / 29 跳过**（0.9.5 是 325 项）。新增用例覆盖：Host 实时授权放行（无遗留事件）、Host 撤销后拒绝、Host 抛 `INVALID_MODEL_SELECTION_SETTINGS` 原样传播且不回退、Host 默认子模型文案与**实际传给激活的 agentOptions.route** 一致（自动建队与手工 `swarm_assign` 各一条）、遗留投影只作为无服务时的回退且人类命令无法借它放行。宿主矩阵（`release:check --channel rc`）本轮 SKIP：本机没有可指向的 DSH 运行时目录，该项从未通过不等于通过。
+
 ## 0.9.5 · 2026-12-14 · 正式版
 
 - **报错补上免授权出口，别再让人去点菜单。** 0.9.3 的文案只说「停下来让用户运行 `/swarm model`」，但**不传 `route` 就会继承协调者模型，本来不需要任何授权**（`board.js:201` 用 `spec.route ?? defaultRoute`，而授权校验只针对显式传入的 route）。于是一个只想干活的模型被自己的报错卡住。现在文案先给这条零成本路径并点名协调者当前模型，再给需要用户动手的那条。

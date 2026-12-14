@@ -115,7 +115,7 @@ dsh --profile <profile> --dump-config   # 应只有一条：id: agy-swarm / name
 | `/swarm post @x 内容` | 公开发言并唤醒被 `@` 的成员 |
 | `/swarm tell @x 内容` | 私信直达已启动的子会话，不上板 |
 | `/swarm revise @x 新简报` | 整份替换任务，作废旧交付与验收 |
-| `/swarm model @x <provider> <model>` | 给等待/暂停成员换模，会话不变 |
+| `/swarm model @x <provider> <model>` | 给等待/暂停成员换模，会话不变；模型须已在 DSH 设置「允许 Agent 为子智能体选择模型」中勾选 |
 | `/swarm remove @x` | 移除成员；它验收的执行者会自动安排接替 |
 | `/swarm stop` | 停本轮调度，消息板保留回看 |
 | `/swarm help` | 全部用法；任务名撞控制词时用 `/swarm start <任务>` |

@@ -3,7 +3,9 @@ import { LEAD, boardText, byName, finish, message, note, plan, report, review, r
 import { waitWithSignal } from './abort.js'
 
 const string = (description, required = false) => ({ type: 'string', description, ...(required && { required }) })
-const route = { type: 'object', additionalProperties: false, properties: {
+const route = { type: 'object',
+  description: 'Optional DSH provider/model for this worker. It must be one of the routes DSH authorizes for child agents (DSH Settings → 允许 Agent 为子智能体选择模型); call list_subagent_models to list them. Omit to use the configured child default or inherit the coordinator.',
+  additionalProperties: false, properties: {
   provider: string('DSH provider id.', true), model: string('Exact model id.', true),
   reasoningEffort: string('Optional effort supported by the selected model.'),
 } }
@@ -52,7 +54,7 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
         isolated: { type: 'boolean', description: 'Have this worker create or enter a dedicated Git worktree with the native enter_worktree tool before working.' },
         route,
       } } },
-      verifier_route: { ...route, description: 'Optional authorized DSH provider/model for independent verification.' },
+      verifier_route: { ...route, description: 'Optional DSH provider/model for the independent verifier. It must be one of the routes DSH authorizes for child agents (DSH Settings → 允许 Agent 为子智能体选择模型); call list_subagent_models to list them. Omit to use the configured child default or inherit the coordinator.' },
       verifier_display_name: string('Optional human label for the auto-assigned verifier, e.g. 体验验收. Defaults to "验收 · <first worker label>". Does not affect @mentions.'),
     }, async (args, { root, board }, signal) => {
       if (args.workers.some(w => w.isolated) && !ctx.tools.get('enter_worktree', root)) {
@@ -61,13 +63,14 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
       const routes = [args.verifier_route, ...args.workers.map(w => w.route)].filter(Boolean)
       const unique = new Map(routes.map(r => [JSON.stringify([r.provider, r.model, r.reasoningEffort]), r]))
       await Promise.all([...unique.values()].map(r => rt.validateRoute(root, r, signal)))
+      const needsDefault = !args.verifier_route || args.workers.some(worker => !worker.route)
+      const defaultSelection = needsDefault ? await rt.resolveDefaultRoute(root, signal) : { origin: 'inherited' }
       signal.throwIfAborted()
       const current = rt.current(root, board.id)
       if (!current) throw new Error('The Whale Pod changed while preparing the assignments.')
-      const selection = root.model.current()
-      const defaultRoute = selection && { provider: selection.provider, model: selection.model,
-        ...(selection.reasoningEffort && { reasoningEffort: selection.reasoningEffort }) }
-      const delta = plan(current, args, defaultRoute)
+      // Default-route preflight is another await: close the explicit-route authorization window.
+      for (const route of unique.values()) rt.assertRouteAuthorized(root, route)
+      const delta = plan(current, args, defaultSelection.route, defaultSelection.origin)
       // plan() stays pure; reject the complete batch before the first board write or activation.
       rt.validateAssignments(current, delta)
       await rt.publish(root, board.id, delta)
@@ -176,7 +179,7 @@ export async function switchModel(rt, root, board, name, route, signal, human) {
   try {
     await rt.scheduler.select(root, board.id, target.id, async cancelled => {
       const selection = AbortSignal.any([lifetime, cancelled])
-      await rt.validateRoute(root, route, selection, human)
+      await rt.validateRoute(root, route, selection)
       selection.throwIfAborted()
       await selectMemberRoute(rt, root, board, target, route, selection, human)
     })
@@ -201,7 +204,7 @@ async function selectMemberRoute(rt, root, board, target, route, signal, human) 
   const live = rt.ctx.agents.get(m.id)
   if (live?.status === 'running') throw new Error('Member is running.')
   // Close the validation-to-selection window with the latest synchronous policy snapshot.
-  rt.assertRouteAuthorized(root, route, human)
+  rt.assertRouteAuthorized(root, route)
   let pendingRoute = false
   if (m.started && typeof rt.ctx.subagents.selectModel === 'function') {
     await rt.ctx.subagents.selectModel(m.id, route, { kind: 'ancestor', agent: root }, signal)
@@ -213,6 +216,6 @@ async function selectMemberRoute(rt, root, board, target, route, signal, human) 
   if (!latest || latest.state === 'killed') throw new Error('The member or round changed while switching model.')
   // A lifecycle edge can arrive during native selection. Never overwrite a running turn.
   // The public note wakes a paused member, and the next delivery rechecks live policy.
-  rt.change(root, board.id, { update: [{ id: m.id, route, pendingRoute }],
+  rt.change(root, board.id, { update: [{ id: m.id, route, routeOrigin: 'explicit', pendingRoute }],
     posts: [note(human ? 'user' : LEAD, [m.name], 'post', `Use DSH model ${route.provider}/${route.model} for your pending work.`)] })
 }
