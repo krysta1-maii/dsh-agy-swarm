@@ -2,6 +2,14 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.7 · 2026-12-14 · 正式版
+
+- **补 0.9.6 没收口的两条绕过。** 0.9.6 把授权名单改成实时读 Host 服务后，还有两个入口没走新名单，安全审查用生产 `SwarmRuntime` 直接复现出来了：
+- **① 退员产生的替补验收者会丢掉「来源」。** `retire()` 复制了原验收者的 `route`，却没复制 0.9.6 新加的 `routeOrigin`。结果替补节点的来源变成未知，而来源未知时的失败闭合推断是「路由 ≠ 协调者模型才算显式」——一旦被撤销的显式路由**恰好等于协调者模型**，就会被误判成继承而放行。现在 `retire()` 连 `routeOrigin` 一起继承，显式就是显式，撤销后替补照样激活不了。
+- **② 冷恢复的 `pendingRoute` 只查了插件黑名单。** `restore()` 在把挂起的换模应用回去之前，只跑 `assertRouteAllowed`（鲸群自己的 `blockedModels`），没查 Host 名单。于是「切到 Kimi → Host 撤销 Kimi → 进程冷恢复」这条链上，仍然会 `model.select(Kimi)` 并把 `pendingRoute` 清掉，等于撤销失效。现在改成走 `assertMemberRouteAllowed`（黑名单 + 实时名单 + 来源判定一起），被拒就暂停该成员并**保留** `pendingRoute`，等策略变化后还能重试。
+- 这两处都是「读名单的地方漏了一处」，不是模型设计问题；但正因为漏在边角路径上，不主动构造场景测不出来。
+- 验证：`npm run check` exit 0；`npm run release:check` PASS（0.9.7 与 lockfile 同步）；默认套件 **332 项 303 通过 / 0 失败 / 29 跳过**。新增两条回归都按安全审查给的复现构造：①显式路由=协调者模型 + 只授权别的模型 + 退员 → 替补 `routeOrigin` 仍为 `explicit` 且激活被拒；②`pendingRoute` 指向已被撤销的显式路由 → 冷恢复 `select` 调用次数为 0、成员暂停、`pendingRoute` 保持 `true`。宿主矩阵（`release:check --channel rc`）本轮仍 SKIP，原因同 0.9.6：本机没有可指向的 DSH 运行时目录。
+
 ## 0.9.6 · 2026-12-14 · 正式版
 
 - **修掉一个把自己锁死的授权门 bug（用户报的「恶性」）。** 鲸群一直从 Session 事件投影 `subagent/model-selection-policy` 读「允许的子代理模型名单」，但当前 DSH 已经把这个事件降级成仅日志的遗留记录——`@deepseek-ai/dsh-tool-subagent` 的 `src/model-selection-state.ts` 原文写着「Current releases neither append nor read it: delegation reads the Host setting at each call」。于是新会话里那个投影**恒为 `null`**，鲸群一律走「只能继承协调者模型」分支：用户明明在设置页勾了 `lingji/moma/kimi-k3.1-pro`，`swarm_assign` 照样报 `no authorized DSH child model route`。以前没被发现，是因为「协调者=目标模型」这条路径本来就不需要授权，把 bug 完全遮住了；连报错都还在劝用户「再去设置里勾一次」。

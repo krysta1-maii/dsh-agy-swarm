@@ -572,9 +572,12 @@ export class SwarmRuntime {
     if (parentBoard?.phase === 'active' && m && m.state !== 'killed') {
       if (m.pendingRoute) {
         const route = m.route ?? agent.model.current()
-        try { assertRouteAllowed(route, this.policy().blockedModels ?? []) }
+        // A pending route is an explicit selection, so the live Host list must still allow it —
+        // a cold restore must not hand back a model revoked while this member was parked. The
+        // plugin blocklist applies too, and either failure keeps the retry and pauses the member.
+        try { this.assertMemberRouteAllowed(parent, m) }
         catch (error) {
-          // Keep pendingRoute intact so a later policy change can safely retry; never select the blocked model.
+          // Keep pendingRoute intact so a later policy change can safely retry; never select the refused model.
           this.pause(parent, parentBoard.id, m, faultText(error))
           return
         }

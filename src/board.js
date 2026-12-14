@@ -269,12 +269,16 @@ export function retire(board, m) {
     const reviewer = 'verifier-' + index
     fact.nextReviewer = reviewer
     fact.workers = workers.map(worker => worker.id)
-    const brief = 'Take over independent verification for ' + workers.map(w => '@' + w.name).join(', ') + '.'
-    // 替补验收者沿用原验收者的显示名，避免退员后同一批人在 UI 上突然只剩 @别名。
-    delta.add = [member(reviewer, 'verifier', brief, {
-      ...(m.displayName && { displayName: m.displayName }),
-      ...(m.route ? { route: m.route } : {}),
-    })]
+       const brief = 'Take over independent verification for ' + workers.map(w => '@' + w.name).join(', ') + '.'
+       // 替补验收者沿用原验收者的显示名，避免退员后同一批人在 UI 上突然只剩 @别名。
+       // routeOrigin 必须一起继承：只抄 route 会让「显式选择」在替补节点上退化成来源未知，
+       // 而来源未知时按 fail-closed 推断只在「路由 ≠ 协调者模型」时成立；一旦被撤销的显式路由
+       // 恰好等于协调者模型，就会误判成继承并被放行。
+       delta.add = [member(reviewer, 'verifier', brief, {
+         ...(m.displayName && { displayName: m.displayName }),
+         ...(m.route ? { route: m.route } : {}),
+         ...(m.routeOrigin && { routeOrigin: m.routeOrigin }),
+       })]
     delta.posts.push({ ...note(LEAD, [reviewer], 'brief', brief),
       fact: { type: 'brief', memberId: delta.add[0].id, brief } })
     for (const w of workers) {

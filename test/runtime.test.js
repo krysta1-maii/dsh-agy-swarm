@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { SwarmAutoStart } from '../src/auto.js'
 import { command } from '../index.js'
-import { byName, message, note, plan, projection } from '../src/board.js'
+import { byName, message, note, plan, projection, retire } from '../src/board.js'
 import { normalizeConfig } from '../src/config.js'
 import { SwarmRuntime } from '../src/runtime.js'
 import { registerSwarmTools, switchModel } from '../src/tools.js'
@@ -352,6 +352,54 @@ test('cold restore never selects a blocked pending route and leaves it retryable
   assert.equal(restored.pendingRoute, true)
   assert.equal(restored.fault, blockedMessage('test/fast'))
   assert.equal(f.starts.length, 0)
+})
+
+test('cold restore never selects a route the Host revoked while the member was parked', async t => {
+  const f = fixture(t, undefined, 60_000, false)
+  // The Host now authorizes only the coordinator route; the parked selection is gone from it.
+  f.ctx.get = name => name === 'subagentModelSelection' ? {
+    allowedRoutes: () => [{ provider: 'test', model: 'base' }],
+    defaultRoute: () => undefined,
+  } : undefined
+  const board = f.rt.open(f.root, 'Restore a revoked pending route')
+  const delta = plan(board, { workers: [{ name: 'cold', brief: 'Restore safely', route: { provider: 'test', model: 'base' } }] })
+  f.rt.change(f.root, board.id, delta)
+  const member = byName(f.read(), 'cold')
+  f.rt.change(f.root, board.id, { update: [{ id: member.id, started: true, pendingRoute: true,
+    route: { provider: 'test', model: 'fast' }, routeOrigin: 'explicit' }] })
+  let selections = 0
+  const child = { id: member.id, session: { header: { id: member.id, origin: 'subagent', parentSession: 'root' } },
+    model: { current: () => ({ provider: 'test', model: 'base' }), select: () => { selections++ } } }
+  const get = f.ctx.agents.get
+  f.ctx.agents.get = id => id === child.id ? child : get(id)
+  f.rt.restore(child)
+  const restored = byName(f.read(), 'cold')
+  assert.equal(selections, 0, 'a revoked explicit route is never applied on cold restore')
+  assert.equal(restored.state, 'paused')
+  assert.equal(restored.pendingRoute, true, 'the retry survives so a later policy change can apply it')
+  assert.match(restored.fault, /no authorized DSH child model route/)
+  assert.equal(f.starts.length, 0)
+})
+
+test('a replacement verifier keeps the explicit origin so a revoked route stays refused', async t => {
+  const f = fixture(t, undefined, 60_000, false)
+  // Only an unrelated model is authorized now, while the retiring verifier explicitly selected
+  // the route that also happens to be the coordinator's — the case where a missing origin marker
+  // would otherwise be inferred as `inherited` and fail open.
+  f.ctx.get = name => name === 'subagentModelSelection' ? {
+    allowedRoutes: () => [{ provider: 'test', model: 'kimi' }],
+    defaultRoute: () => undefined,
+  } : undefined
+  const board = f.rt.open(f.root, 'Retire an explicit verifier')
+  f.rt.change(f.root, board.id, plan(board, { workers: [{ name: 'left', brief: 'Work' }] }))
+  const coordinator = f.root.model.current()
+  const verifier = byName(f.read(), 'verifier')
+  f.rt.change(f.root, board.id, { update: [{ id: verifier.id, route: coordinator, routeOrigin: 'explicit' }] })
+  f.rt.change(f.root, f.read().id, retire(f.read(), byName(f.read(), 'verifier')))
+  const replacement = f.read().members.find(m => m.role === 'verifier' && m.state !== 'killed')
+  assert.deepEqual(replacement.route, coordinator)
+  assert.equal(replacement.routeOrigin, 'explicit', 'the replacement inherits the origin, not just the route')
+  assert.throws(() => f.rt.assertMemberRouteAllowed(f.root, replacement), /no authorized DSH child model route/)
 })
 
 test('a quiet swarm receives one monitor alert until work changes', { timeout: 5000 }, async t => {
