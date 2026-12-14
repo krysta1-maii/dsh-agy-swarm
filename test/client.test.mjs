@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import vm from 'node:vm'
+import { avatarSvg, monitorAvatarSvg, userAvatarSvg } from '../lib/avatar.js'
 import { normalizeConfig as hostNormalizeConfig } from '../src/config.js'
 import { configurationOptions } from '../src/options.js'
 import { openBoard } from '../src/board.js'
@@ -1241,7 +1242,7 @@ function createSessionHarness(remote = async () => { throw new Error('unused') }
   assert.ok(componentStart >= 0 && componentEnd > componentStart)
   const snippet = source.slice(componentStart, componentEnd).replace(
     'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction, TimelineOverview }',
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, StartBoard, Composer, MemberCard, LegacyBoard, HoneycombNode, DiscussionAvatar, Tabs, SidebarAction, SidebarMenuAction, TimelineOverview }',
+    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, StartBoard, Composer, MemberCard, LegacyBoard, HoneycombNode, DiscussionAvatar, Avatar, Tabs, SidebarAction, SidebarMenuAction, TimelineOverview }',
   )
   let hooks = [], cursor = 0, pendingEffects = []
   const depsChanged = (a, b) => !a || !b || a.length !== b.length || a.some((value, index) => !Object.is(value, b[index]))
@@ -1267,7 +1268,7 @@ function createSessionHarness(remote = async () => { throw new Error('unused') }
     createElement: (type, props, ...children) => ({ type, props: { ...(props ?? {}), children: children.flat(Infinity) } }),
   }
   const events = []
-  const factory = vm.runInNewContext(`(function(){${snippet}\nreturn createComponents})()`, { console, ...pure,
+  const factory = vm.runInNewContext(`(function(){${snippet}\nreturn createComponents})()`, { console, ...pure, avatarSvg, monitorAvatarSvg, userAvatarSvg,
     crypto: globalThis.crypto, ...timers, CustomEvent,
     ...(eventTarget && { addEventListener: eventTarget.addEventListener.bind(eventTarget),
       removeEventListener: eventTarget.removeEventListener.bind(eventTarget) }),
@@ -1729,16 +1730,58 @@ test('a verifier node without a display name falls back to the role label, never
 
 
 // 人类用户不是模型角色：宿主没有暴露登录用户头像，插件也不该借用某个模型立绘。
-// 这里用源码契约锁定分支（Avatar 依赖嵌入的头像区块，测试 VM 不加载它，故不做直接渲染）。
-test('the human user renders a neutral avatar and settings previews follow the chosen model', () => {
+test('structural avatars stay special and route-less members inherit the coordinator model SVG', () => {
   assert.ok(source.includes("if (name === \`user\`)"), 'the user avatar branch must exist')
   assert.ok(source.includes("'avatar.user': \`我（当前用户）\`") && source.includes("'avatar.user': \`You (current user)\`"),
     'both dictionaries must describe the neutral user avatar')
   assert.ok(source.includes('agy-avatar-user'), 'the neutral avatar has its own class')
+  assert.ok(source.includes("'avatar.inherited': \`继承协调者模型（{model}）\`"))
+  assert.ok(source.includes("'avatar.inherited': \`Inherits coordinator model ({model})\`"))
   // 传名字而不是预先算好的数字种子：数字会跳过模型映射（0.8.10 的真实缺陷）。
   assert.ok(source.includes('const seed = coordinator ? 0 : name'), 'Avatar must pass the raw name so model mapping runs')
   assert.ok(source.includes('h(Avatar, { name: role?.label || worker.name, role: \`worker\`, small: true, model: worker.model })'),
     'settings worker rows preview the avatar of the selected model')
+  assert.equal((source.match(/\.\.\.avatarModelProps\(/g) || []).length, 2,
+    'graph nodes and worklines must share the effective model resolver')
+  assert.equal((source.match(/\.\.\.modelProps \}/g) || []).length, 2,
+    'both discussion branches must pass the resolved model and inheritance marker')
+
+  const coordinatorModel = 'moma/kimi-k3.1-pro'
+  const member = { id: 'v2', name: 'verifier-2', role: 'verifier', state: 'working', started: true }
+  const board = { members: [
+    { id: 'root', name: 'coordinator', role: 'coordinator', route: { model: coordinatorModel } },
+    member,
+  ] }
+  const ui = createSessionHarness()
+  const discussion = ui.render(ui.components.DiscussionAvatar, { member, name: member.name, role: member.role, board }, true)
+  const avatarNode = ui.findAll(discussion, node => node.type === ui.components.Avatar)[0]
+  assert.ok(avatarNode, 'the real discussion component resolves an avatar')
+  assert.equal(avatarNode.props.model, coordinatorModel)
+  assert.equal(avatarNode.props.inherited, true)
+  const inherited = ui.render(ui.components.Avatar, avatarNode.props, true)
+  const expected = avatarSvg(member.name, { size: 32, model: coordinatorModel })
+  const legacyNameHash = avatarSvg(member.name, { size: 32 })
+  assert.equal(inherited.props.dangerouslySetInnerHTML.__html, expected,
+    'route-less member SVG is byte-identical to the coordinator model character')
+  assert.notEqual(expected, legacyNameHash, 'this regression assertion must reject the old name-hash avatar')
+  assert.equal(inherited.props.title, '@verifier-2 · avatar.inherited')
+
+  const explicitMember = { ...member, route: { model: 'moma/deepseek-latest-flash' } }
+  const explicitDiscussion = ui.render(ui.components.DiscussionAvatar, {
+    member: explicitMember, name: member.name, role: member.role, board,
+  }, true)
+  const explicitNode = ui.findAll(explicitDiscussion, node => node.type === ui.components.Avatar)[0]
+  assert.equal(explicitNode.props.model, 'moma/deepseek-latest-flash', 'an explicit member route still wins')
+  assert.equal(explicitNode.props.inherited, false)
+
+  const monitor = ui.render(ui.components.Avatar, { name: 'monitor', role: 'monitor', model: coordinatorModel, inherited: true }, true)
+  assert.equal(monitor.props.dangerouslySetInnerHTML.__html, monitorAvatarSvg(32))
+  assert.equal(monitor.props.title, 'avatar.monitor')
+  const user = ui.render(ui.components.Avatar, { name: 'user', role: 'user', model: coordinatorModel, inherited: true }, true)
+  assert.equal(user.props.dangerouslySetInnerHTML.__html, userAvatarSvg(32))
+  assert.equal(user.props.title, 'avatar.user')
+  const coordinator = ui.render(ui.components.Avatar, { name: 'coordinator', role: 'coordinator', model: coordinatorModel, inherited: true }, true)
+  assert.equal(coordinator.props.dangerouslySetInnerHTML.__html, avatarSvg(0, { coordinator: true, size: 48, model: coordinatorModel }))
 })
 
 test('an open confirmation belongs to its round, and the first round after an empty projection sends its ID', async () => {

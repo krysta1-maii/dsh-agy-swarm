@@ -261,6 +261,26 @@ test('真实 Edge：右栏 420/600px 四页均无横向溢出', {
             await evaluate('new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))', true);
           }
           measurements.push(JSON.parse(await evaluate(measure)));
+          if (index === 3) {
+            const avatars = JSON.parse(await evaluate(`(() => {
+              const avatar = name => [...document.querySelectorAll('.agy-graph-node .agy-avatar')].find(node => node.title?.startsWith('@' + name));
+              const inherited = avatar('ui-verifier');
+              const explicit = avatar('ui-designer');
+              return JSON.stringify({
+                inheritedTitle: inherited?.title || '',
+                inheritedSvg: inherited?.innerHTML || '',
+                explicitSvg: explicit?.innerHTML || '',
+                explicitTitle: explicit?.title || '',
+              });
+            })()`));
+            assert.equal(avatars.inheritedTitle, '@ui-verifier · 继承协调者模型（moma/kimi-k3.1-pro）');
+            assert.equal(avatars.explicitTitle, '@ui-designer · moma/kimi-k3.1-pro');
+            assert.ok(avatars.inheritedSvg.length > 0);
+            assert.equal(avatars.inheritedSvg, avatars.explicitSvg,
+              'an inherited avatar is byte-identical to an explicit route using the coordinator model');
+            assert.notEqual(avatars.inheritedSvg, avatarSvg('ui-verifier', { size: 70 }),
+              'the old name-hash Sol character must not survive in the graph');
+          }
           if (index === 0) {
             const timeline = JSON.parse(await evaluate(`(() => {
               const summary = document.querySelector('.agy-timeline-tree-card');

@@ -91,13 +91,18 @@ export function createConfig() {
 
 export function createBoard() {
   // 五条真实形态的工作线，覆盖通过、待评审、进行中和已退出成员。
-  const activeWorkers = workers.slice(0, 5).map((worker, index) => ({
-    id: `agent-${worker.name}`, name: worker.name, role: 'worker', displayName: worker.displayName,
-    state: index === 4 ? 'working' : 'waiting', started: `2026-12-08T08:0${index + 1}:00.000Z`,
-    brief: worker.brief, report: [7, 8, 9, 13, 0][index], verdict: ['pass', 'pass', 'pass', 'pending', null][index],
-    reviewer: 'coordinator', route: { provider: worker.provider, model: worker.model, reasoningEffort: worker.reasoningEffort },
-    group: worker.group, cwd: worker.cwd,
-  }));
+  const activeWorkers = workers.slice(0, 5).map((worker, index) => {
+    const member = {
+      id: `agent-${worker.name}`, name: worker.name, role: 'worker', displayName: worker.displayName,
+      state: index === 4 ? 'working' : 'waiting', started: `2026-12-08T08:0${index + 1}:00.000Z`,
+      brief: worker.brief, report: [7, 8, 9, 13, 0][index], verdict: ['pass', 'pass', 'pass', 'pending', null][index],
+      reviewer: 'coordinator', route: { provider: worker.provider, model: worker.model, reasoningEffort: worker.reasoningEffort },
+      group: worker.group, cwd: worker.cwd,
+    };
+    // 覆盖常见的继承路径：这两个成员实际运行协调者模型，不能按名字借其他模型立绘。
+    if (['ui-verifier', 'quality-reviewer'].includes(worker.name)) delete member.route;
+    return member;
+  });
   const exited = ['former-designer', 'former-docs'].map((name, index) => ({
     id: `agent-${name}`, name, role: 'worker', state: 'killed', report: 0, verdict: null,
     brief: index ? '早期文档草稿已归档，由文档工作线接管。' : '早期视觉探索已完成并退出当前工作线。',
