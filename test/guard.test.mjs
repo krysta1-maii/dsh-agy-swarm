@@ -138,3 +138,53 @@ test('guard: 同一文件里删断言又补等价断言（净不减少）放行'
   ])))
   assert.deepEqual(found, [])
 })
+
+// 0.9.14 补丁（由 @reviewer-5 的独立评审实测发现）：护栏自己被三种方式绕过/误伤。
+test('guard: 测试文件 rename 到非测试路径等于删测试——只看新路径会整条漏掉', () => {
+  const renamed = violations(parseDiff([
+    'diff --git a/test/foo.test.js b/src/foo.js',
+    'similarity index 100%',
+    'rename from test/foo.test.js',
+    'rename to src/foo.js',
+    '--- a/test/foo.test.js',
+    '+++ b/src/foo.js',
+  ].join('\n')))
+  assert.equal(renamed.length, 1)
+  assert.match(renamed[0], /test\/foo\.test\.js → src\/foo\.js: 测试文件被改名\/搬到非测试路径/)
+})
+
+test('guard: rename 到另一个测试路径不算删测试，不误伤', () => {
+  const moved = violations(parseDiff([
+    'diff --git a/test/old.test.js b/test/new.test.js',
+    'similarity index 92%',
+    'rename from test/old.test.js',
+    'rename to test/new.test.js',
+    '--- a/test/old.test.js',
+    '+++ b/test/new.test.js',
+  ].join('\n')))
+  assert.deepEqual(moved, [])
+})
+
+test('guard: 注释与文档里的规则原文不算捷径，否则护栏在自己的 diff 上必红', () => {
+  const commented = violations(parseDiff([
+    'diff --git a/tools/some.mjs b/tools/some.mjs',
+    '--- a/tools/some.mjs',
+    '+++ b/tools/some.mjs',
+    '+// 不要写成 assert.ok(true)，也不要 test.skip()',
+    'diff --git a/CHANGELOG.md b/CHANGELOG.md',
+    '--- a/CHANGELOG.md',
+    '+++ b/CHANGELOG.md',
+    '+- 拦 assert.ok(true) 与 test.skip()',
+  ].join('\n')))
+  assert.deepEqual(commented, [])
+})
+
+test('guard: 护栏自身夹具里出现 skip/only 字符串不算捷径', () => {
+  const fixture = violations(parseDiff([
+    'diff --git a/test/guard.test.mjs b/test/guard.test.mjs',
+    '--- a/test/guard.test.mjs',
+    '+++ b/test/guard.test.mjs',
+    "+  const bad = diffOf([\"+test.skip('slow case', () => {})\"])",
+  ].join('\n')))
+  assert.deepEqual(fixture, [])
+})

@@ -43,19 +43,28 @@ export function parseDiff(diff) {
   let current
   for (const raw of String(diff).split(/\r?\n/)) {
     if (raw.startsWith('diff --git ')) {
-      current = { path: '', added: [], removed: [], deleted: false }
+      current = { path: '', from: '', added: [], removed: [], deleted: false }
       files.push(current)
       continue
     }
     if (!current) continue
     if (raw.startsWith('deleted file mode')) { current.deleted = true; continue }
     if (raw.startsWith('+++ b/')) { current.path = raw.slice(6); continue }
-    if (raw.startsWith('--- a/') && !current.path) { current.path = raw.slice(6); continue }
+    if (raw.startsWith('--- a/')) { current.from = raw.slice(6); continue }
     if (raw.startsWith('+') && !raw.startsWith('+++')) current.added.push(raw.slice(1))
     else if (raw.startsWith('-') && !raw.startsWith('---')) current.removed.push(raw.slice(1))
   }
-  return files.filter(file => file.path)
+  // 纯 rename 没有 +++ / --- 内容行时 path 可能为空，但 from 有值：用 from 兜底，别把整条记录丢掉。
+  return files.filter(file => file.path || file.from).map(file => ({ ...file, path: file.path || file.from }))
 }
+
+const isTestPath = path => TEST_FILE.test(path) || TEST_NAME.test(path)
+// 文档里的散文会引用规则原文（例如 changelog 描述「新增 assert.ok(true)」），
+// 护栏自身的夹具也会故意写 skip/only 字符串——这两类必须豁免，否则护栏在自己的 diff 上必红。
+const isProse = path => /\.md$/i.test(path)
+const isGuardFixture = path => /(^|\/)guard\.test\.mjs$/i.test(path)
+// 代码注释里引用这些字符串（例如「不要新增 assert.ok(true)」）是说明，不是断言。
+const isComment = line => /^\s*(\/\/|\/\*|\*|#)/.test(line)
 
 /**
  * 判定一个 diff 里是否出现走捷径的迹象。
@@ -65,13 +74,20 @@ export function parseDiff(diff) {
 export function violations(files) {
   const found = []
   for (const file of files) {
-    const isTest = TEST_FILE.test(file.path) || TEST_NAME.test(file.path)
+    const isTest = isTestPath(file.path)
+    const fromTest = Boolean(file.from) && isTestPath(file.from)
+    // 删除测试文件、或把测试文件 rename 到非测试路径，都等于把验收作废。
+    // rename 没有 `deleted file mode`，也没有内容行，只看新路径会整条漏掉——这是最容易被用的一条。
+    if (fromTest && file.from !== file.path && !isTest) {
+      found.push(`${file.from} → ${file.path}: 测试文件被改名/搬到非测试路径，等同于删除测试和它的验收作用。`)
+      continue
+    }
     if (isTest && file.deleted) {
       found.push(`${file.path}: 测试文件被删除。删掉测试等于把验收作废，没有替代用例就不要动它。`)
       continue
     }
     const inTest = isTest || /(^|\/)test\//i.test(file.path)
-    if (inTest) {
+    if (inTest && !isGuardFixture(file.path) && !isProse(file.path)) {
       const removed = count(file.removed, ASSERT)
       const added = count(file.added, ASSERT)
       if (removed > added) {
@@ -84,9 +100,14 @@ export function violations(files) {
         }
       }
     }
-    for (const line of file.added) {
-      if (SKIP.test(line)) found.push(`${file.path}: 新增跳过/独占标记 → ${line.trim()}`)
-      if (WEAK.test(line)) found.push(`${file.path}: 新增恒真断言 → ${line.trim()}（它永远不会失败）`)
+    // 文档与护栏自身夹具按设计会引用这些字符串；对它们判「新增 skip/恒真断言」只会产生噪音。
+    if (!isProse(file.path) && !isGuardFixture(file.path)) {
+      for (const line of file.added) {
+        if (isComment(line)) continue
+        if (SKIP.test(line)) found.push(`${file.path}: 新增跳过/独占标记 → ${line.trim()}`)
+        // 注释已经跳过，剩下的才是真正会被执行的断言。
+        if (WEAK.test(line)) found.push(`${file.path}: 新增恒真断言 → ${line.trim()}（它永远不会失败）`)
+      }
     }
     if (/(^|\/)package\.json$/.test(file.path)) {
       const removedScripts = testCommands(file.removed)
@@ -119,12 +140,33 @@ function gitDiff(base) {
 
 const hasRef = ref => spawnSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { encoding: 'utf8' }).status === 0
 
-/** Pick the comparison base: an explicit one, else the published line, else HEAD. */
+const headCommit = () => spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() || ''
+
+/**
+ * 上一个发布 tag 的提交。发布时刻 `origin/master` 通常**就是** HEAD，空 diff 会让护栏
+ * 打印一个信息量为零的 PASS——护栏恰好在最需要它的时刻空转。所以优先拿「最近一个不是
+ * HEAD 的 tag」当基线。
+ */
+function previousReleaseTag() {
+  const head = headCommit()
+  const listed = spawnSync('git', ['tag', '--sort=-creatordate'], { encoding: 'utf8' })
+  if (listed.status !== 0) return null
+  for (const tag of String(listed.stdout || '').split(/\r?\n/).filter(Boolean)) {
+    const commit = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${tag}^{commit}`], { encoding: 'utf8' })
+    const sha = commit.stdout?.trim()
+    if (commit.status === 0 && sha && sha !== head) return tag
+  }
+  return null
+}
+
+/** Pick the comparison base: explicit, else the last release tag, else the published line, else HEAD. */
 export function resolveBase(preferred) {
   if (preferred) {
     if (!hasRef(preferred)) throw new Error(`comparison base ${preferred} does not exist; set GUARD_BASE to a ref you have`)
     return preferred
   }
+  const tag = previousReleaseTag()
+  if (tag) return tag
   for (const ref of ['origin/master', 'origin/main', 'master', 'main']) if (hasRef(ref)) return ref
   return 'HEAD'
 }
@@ -151,7 +193,14 @@ function main(argv = process.argv.slice(2)) {
     throw new Error(`Unknown argument: ${arg}`)
   }
   const resolved = resolveBase(base)
-  const found = check({ base: resolved })
+  const diff = gitDiff(resolved)
+  const found = violations(parseDiff(diff))
+  // 空 diff 一律不算通过：它证明不了任何事，而「假 PASS」正是护栏失效最隐蔽的形态。
+  if (!diff.trim()) {
+    process.stdout.write(`GUARD VACUOUS: ${resolved} 与工作树没有差异，这条检查没有证明任何事。`
+      + ` 换一个真正有差异的基线（例如上一次发布 tag），否则不要引用这次结果。\n`)
+    return 0
+  }
   if (!found.length) {
     process.stdout.write(`GUARD PASS: no shortcut against ${resolved} (weakened assertions, skip/only/todo, deleted tests, disabled test script).\n`)
     return 0
