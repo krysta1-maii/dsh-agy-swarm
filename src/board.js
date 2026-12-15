@@ -16,8 +16,10 @@ const decision = z.enum(['changes', 'pass'])
 const factSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('brief'), memberId: z.string(), brief: z.string(), reviewer: nameSchema.optional() }),
   z.object({ type: z.literal('report'), memberId: z.string(), briefNo: postNo, reviewer: nameSchema }),
-  z.object({ type: z.literal('review'), memberId: z.string(), workerName: nameSchema, reviewerId: z.string(),
-    briefNo: postNo, reportNo: postNo, verdict: decision, evidence: z.string() }),
+    z.object({ type: z.literal('review'), memberId: z.string(), workerName: nameSchema, reviewerId: z.string(),
+      briefNo: postNo, reportNo: postNo, verdict: decision, evidence: z.string(),
+      // 旧板的 review 没有这一栏（可选），但新签收必须有；门禁在 finish() 里拦。
+      residualRisk: z.string().optional() }),
   z.object({ type: z.literal('retire'), memberId: z.string(), workers: z.array(z.string()), nextReviewer: nameSchema.optional() }),
 ])
 const memberSchema = z.object({
@@ -417,10 +419,15 @@ export function review(board, verifier, args) {
   if (!['changes', 'pass'].includes(args.verdict)) throw new Error('Expected changes or pass.')
   const to = args.verdict === 'pass' ? [LEAD] : [worker.name]
   const evidence = nonblank(args.evidence, 'evidence')
+  // 「通过」必须自带一条它没有覆盖的风险。没有这一栏时，`evidence: "ok"` 也能收队，
+  // 验收就退化成盖章——Astra 的 80/20 就是要把这件事从「提示词希望」变成「结构上做不到」。
+  const residualRisk = nonblank(args.residualRisk, 'residualRisk')
+  if (residualRisk.length < 8) throw new Error('Name the residual risk you did not cover, in at least 8 characters.')
   return { update: [{ id: worker.id, verdict: args.verdict }],
-    posts: [{ ...note(verifier.name, to, 'review', `@${worker.name} #${worker.report} [${args.verdict}] ${evidence}`),
+    posts: [{ ...note(verifier.name, to, 'review',
+      `@${worker.name} #${worker.report} [${args.verdict}] ${evidence}\nResidual risk: ${residualRisk}`),
       fact: { type: 'review', memberId: worker.id, workerName: worker.name, reviewerId: verifier.id,
-        briefNo: current.briefNo, reportNo: worker.report, verdict: args.verdict, evidence } }] }
+        briefNo: current.briefNo, reportNo: worker.report, verdict: args.verdict, evidence, residualRisk } }] }
 }
 
 export function finish(board, summary) {
@@ -429,6 +436,16 @@ export function finish(board, summary) {
   const history = indexHistory(board)
   const missing = workers.filter(member => !currentPass(member, history.forMember(member)))
   if (missing.length) throw new Error(`Independent verification pending: ${missing.map(m => '@' + m.name).join(', ')}`)
+  // 结构化的签收还必须带着残余风险；只有 v1 的纯文本 review（没有 fact）才豁免，
+  // 否则旧板回放会永远结束不了。
+  const undocumented = workers.filter(member => {
+    const review = reviewOf(history.forMember(member).review)
+    return review && review.residualRisk === undefined
+  })
+  if (undocumented.length) {
+    throw new Error(`Verification has no recorded residual risk: ${undocumented.map(m => '@' + m.name).join(', ')}. `
+      + 'Re-run swarm_review with residualRisk before finishing.')
+  }
   return { phase: 'complete', posts: [note(LEAD, [], 'finish', nonblank(summary, 'summary'))] }
 }
 

@@ -37,9 +37,10 @@ function productionSnapshot() {
   const verifier = () => board.members.find(member => member.name === 'verifier')
   apply({ update: [{ id: worker().id, cursor: worker().briefNo }] })
   apply(report(board, worker(), '变更文件：\n- tools/acceptance.mjs：初版\n命令与结果：\n- node tools/acceptance.mjs --demo：失败，未保留返工\n风险：\n- 需要补充返工覆盖', worker().briefNo))
-  apply(review(board, verifier(), { worker: 'developer', report: worker().report, verdict: 'changes', evidence: '独立复跑确认返工历史缺失。' }))
+  apply(review(board, verifier(), { worker: 'developer', report: worker().report, verdict: 'changes',
+    evidence: '独立复跑确认返工历史缺失。', residualRisk: 'Remaining call sites not re-run.' }))
   apply(report(board, worker(), '变更文件：\n- tools/acceptance.mjs：保留完整评审时间线\n命令与结果：\n- node --check tools/acceptance.mjs：通过\n- node tools/acceptance.mjs --demo：通过\n风险：\n- 无', worker().briefNo))
-  apply(review(board, verifier(), { worker: 'developer', report: worker().report, verdict: 'pass', evidence: '独立重跑语法与 demo 检查，结果一致。' }))
+  apply(review(board, verifier(), { worker: 'developer', report: worker().report, verdict: 'pass', evidence: '独立重跑语法与 demo 检查，结果一致。', residualRisk: 'Snapshot reuse beyond this check.' }))
   apply(finish(board, '生产投影构造的轮次已完成，报告和评审均可重放。'))
   return { board: projection.wire.viewSchema.parse(board) }
 }

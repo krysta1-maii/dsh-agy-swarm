@@ -113,8 +113,9 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
   register('swarm_review', 'Record your independent check of one exact report. changes wakes the author; pass updates the coordinator.',
       ['verifier', 'coordinator'], { worker: string('Worker handle without @.', true), report: { type: 'integer', required: true,
       description: 'Current numbered report checked.' }, verdict: { type: 'string', enum: ['changes', 'pass'], required: true },
-      evidence: string('What you inspected or ran, actual outcome, and specific defects if any.', true) },
-    async (args, { root, board, member }) => {
+      evidence: string('What you inspected or ran, actual outcome, and specific defects if any. A verdict with no substance ("ok", "done") cannot be told apart from a rubber stamp.', true),
+      residualRisk: string('Required. The one risk you did NOT cover — what a reader should still doubt after your pass. Naming it is what keeps a pass honest.', true) },
+      async (args, { root, board, member }) => {
       await rt.publish(root, board.id, review(board, member, args))
       return 'Recorded ' + args.verdict + ' for #' + args.report
     })

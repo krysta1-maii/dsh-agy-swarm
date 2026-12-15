@@ -66,7 +66,7 @@ test('a changed report or replacement brief invalidates approval', () => {
   j.append(plan(j.board, { workers: workers(1) }))
   const w = () => byName(j.board, 'fix-1')
   const v = () => byName(j.board, 'verifier')
-  const check = (n, verdict) => review(j.board, v(), { worker: w().name, report: n, verdict, evidence: 'Independently ran the check.' })
+  const check = (n, verdict) => review(j.board, v(), { worker: w().name, report: n, verdict, evidence: 'Independently ran the check.', residualRisk: 'Other call sites not re-run.' })
   const originalBrief = w().briefNo
   j.append({ update: [{ id: w().id, cursor: originalBrief }] })
   j.append(report(j.board, w(), 'first version', originalBrief))
@@ -145,7 +145,7 @@ test('retiring a verifier transfers pending reports to a new identity', () => {
   assert.deepEqual(j.board.posts.at(-1).to, ['verifier-2'])
   assert.throws(() => message(j.board, 'user', '@verifier old target'), /retired/)
   j.append(review(j.board, byName(j.board, 'verifier-2'), { worker: worker.name, report: byName(j.board, worker.name).report,
-    verdict: 'pass', evidence: 'Verified after the handoff.' }))
+    verdict: 'pass', evidence: 'Verified after the handoff.', residualRisk: 'Snapshot reuse beyond this check.' }))
   assert.equal(finish(j.board, 'done').phase, 'complete')
 })
 
@@ -157,7 +157,7 @@ test('typed signoffs ignore names and verdicts in evidence; each replay frame ke
   const brief = worker().briefNo
   j.append({ update: [{ id: worker().id, cursor: brief }] })
   j.append(report(j.board, worker(), 'work evidence', brief))
-  j.append(review(j.board, verifier(), { worker: worker().name, report: worker().report, verdict: 'changes',
+  j.append(review(j.board, verifier(), { worker: worker().name, report: worker().report, verdict: 'changes', residualRisk: 'Remaining call sites not re-run.',
     evidence: 'Expected [pass] but tests fail. Cross-checked with @fix-2.' }))
   const before = j.board.posts.length
   assert.equal(deliveryFacts(worker(), j.board.posts, j.board.members).passed, false)
@@ -183,7 +183,7 @@ test('an existing v1 assignment can receive a version-bound report after upgrade
   assert.equal(report(j.board, w(), 'in-flight legacy invocation').posts[0].fact.briefNo, no)
   j.append(report(j.board, w(), 'Delivered after upgrade.', no))
   j.append(review(j.board, byName(j.board, 'verifier'), { worker: w().name, report: w().report,
-    verdict: 'pass', evidence: 'Checked the files.' }))
+    verdict: 'pass', evidence: 'Checked the files.', residualRisk: 'Snapshot reuse beyond this check.' }))
   assert.equal(finish(j.board, 'Verified.').phase, 'complete')
 })
 
@@ -274,7 +274,7 @@ test('only the live verifier identity can review the exact current assignment', 
   const verifier = byName(j.board, 'verifier')
   j.append({ update: [{ id: worker().id, cursor: worker().briefNo }] })
   j.append(report(j.board, worker(), 'implementation', worker().briefNo))
-  const args = { worker: worker().name, report: worker().report, verdict: 'pass', evidence: 'Checked independently.' }
+  const args = { worker: worker().name, report: worker().report, verdict: 'pass', evidence: 'Checked independently.', residualRisk: 'Snapshot reuse beyond this check.' }
   assert.throws(() => review(j.board, { ...verifier, id: 'stale-session' }, args), /assigned verifier/)
   const damaged = structuredClone(j.board)
   byName(damaged, 'fix-1').brief = 'Another task'
@@ -384,7 +384,7 @@ test('verify: self 不建独立验收员，由协调者代验并签收', () => {
     j.append({ update: [{ id: member().id, cursor: member().briefNo }] })
     j.append(report(j.board, member(), 'implementation', member().briefNo))
     j.append(review(j.board, coordinator,
-      { worker: name, report: member().report, verdict: 'pass', evidence: 'Ran the seam check.' }))
+      { worker: name, report: member().report, verdict: 'pass', evidence: 'Ran the seam check.', residualRisk: 'Snapshot reuse beyond this check.' }))
     assert.equal(member().verdict, 'pass')
   }
   assert.equal(finish(j.board, 'Signed by the coordinator.').phase, 'complete')
@@ -399,7 +399,7 @@ test('verify: self 时协调者不能替「另有验收员」的成员代签', (
   j.append({ update: [{ id: worker().id, cursor: worker().briefNo }] })
   j.append(report(j.board, worker(), 'implementation', worker().briefNo))
   assert.throws(() => review(j.board, coordinator,
-    { worker: worker().name, report: worker().report, verdict: 'pass', evidence: 'x' }), /assigned verifier/)
+    { worker: worker().name, report: worker().report, verdict: 'pass', evidence: 'x', residualRisk: 'Snapshot reuse beyond this check.' }), /assigned verifier/)
 })
 
 test('verify: auto 目前等同 separate——按人数自动分级还没开启，别以为它已经生效', () => {
@@ -410,4 +410,23 @@ test('verify: auto 目前等同 separate——按人数自动分级还没开启�
       `${count} 个 worker 仍按每四人一个验收员派`)
   }
   assert.throws(() => plan(journal().board, { workers: workers(1), verify: 'bogus' }), /verify must be auto, self or separate/)
+})
+
+// 0.9.18：签收必须自带「你没有覆盖的那一条风险」。没有这一栏时 `evidence: "ok"` 也能收队，
+// 验收就退化成盖章——Astra 的 80/20 就是要把这件事从「提示词希望」变成「结构上做不到」。
+test('签收必须给出残余风险，且它进帖子与事实两处', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(1) }))
+  const worker = () => byName(j.board, 'fix-1')
+  const verifier = byName(j.board, 'verifier')
+  j.append({ update: [{ id: worker().id, cursor: worker().briefNo }] })
+  j.append(report(j.board, worker(), 'implementation', worker().briefNo))
+  const base = { worker: worker().name, report: worker().report, verdict: 'pass', evidence: 'Read the diff.' }
+  assert.throws(() => review(j.board, verifier, base), /residualRisk/)
+  assert.throws(() => review(j.board, verifier, { ...base, residualRisk: 'short' }), /at least 8 characters/)
+  j.append(review(j.board, verifier, { ...base, residualRisk: 'The mobile layout was not re-rendered.' }))
+  const post = j.board.posts.at(-1)
+  assert.match(post.text, /Residual risk: The mobile layout was not re-rendered\./)
+  assert.equal(post.fact.residualRisk, 'The mobile layout was not re-rendered.', '事实里也要有，才能被门禁读到')
+  assert.equal(finish(j.board, 'Signed with the risk named.').phase, 'complete')
 })
