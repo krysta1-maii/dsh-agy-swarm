@@ -1,6 +1,6 @@
 {
   "name": "@tigaly/dsh-whale-pod",
-  "version": "0.9.14",
+  "version": "0.9.15",
   "description": "Whale Pod named parallel workers, public mentions and independent verification for DeepSeek Harness.",
   "type": "module",
   "main": "./index.js",
@@ -96,7 +96,7 @@
     "test": "node --loader ./tools/test-loader.mjs --test test/*.test.js test/*.test.mjs test/visual/*.test.mjs",
     "check": "node --check index.js && node --check lib/client.js && node --check lib/typert.host.js && node --check tools/api-push.mjs && node tools/sync-wire.mjs && node tools/sync-avatar.mjs",
     "guard": "node tools/guard-shortcuts.mjs",
-    "release:check": "node tools/guard-shortcuts.mjs && node tools/release-check.mjs",
+    "release:check": "node tools/guard-shortcuts.mjs --require-diff && node tools/release-check.mjs",
     "preview": "node tools/preview/render.mjs",
     "push:api": "node tools/api-push.mjs"
   },

@@ -205,11 +205,21 @@ export function plan(board, args, defaultRoute, defaultOrigin = 'inherited') {
   })
   const add = [], posts = []
   let verifierCount = board.members.filter(m => m.role === 'verifier').length
+  // 验收者由谁当：`separate`（默认）与旧行为一致——按每四人一个验收者分批；`self` 让小队伍
+  // 不另派验收员，由协调者自己验一轮，省掉一个 agent。auto 暂与 separate 同义：把「按人数自动
+  // 分级」做成默认会影响所有既有的 1–2 人派单（实测会让 runtime 套件挂住），先只提供显式开关，
+  // 默认分级留到单独一版验证后再改。
+  const verifyMode = String(args.verify ?? 'auto')
+  if (!['auto', 'self', 'separate'].includes(verifyMode)) throw new Error('verify must be auto, self or separate.')
+  const separate = verifyMode !== 'self'
   let i = 0
-  for (let groupsLeft = Math.ceil(names.length / 4); groupsLeft > 0; groupsLeft--) {
-    verifierCount++
-    const reviewer = verifierCount === 1 ? 'verifier' : `verifier-${verifierCount}`
-    const batch = args.workers.slice(i, i + Math.ceil((names.length - i) / groupsLeft))
+  for (let groupsLeft = separate ? Math.ceil(names.length / 4) : 1; groupsLeft > 0; groupsLeft--) {
+    let reviewer = LEAD
+    if (separate) {
+      verifierCount++
+      reviewer = verifierCount === 1 ? 'verifier' : `verifier-${verifierCount}`
+    }
+    const batch = args.workers.slice(i, i + (separate ? Math.ceil((names.length - i) / groupsLeft) : names.length - i))
     const targets = names.slice(i, i + batch.length).map(n => '@' + n).join(', ')
     // 验收者由运行时自动创建，客户端不会为它生成显示名；这里给一个可读的默认标签，
     // 否则关系图/成员卡上只有 @别名，与新队伍里带显示名的执行者显得格格不入。
@@ -238,19 +248,23 @@ export function plan(board, args, defaultRoute, defaultOrigin = 'inherited') {
     const acceptanceText = checks.length
       ? ` Run exactly these declared acceptance commands and compare their actual output: ${checks.join('; ')}. If one cannot run, say why instead of inventing a substitute check.`
       : ''
-    const check = member(reviewer, 'verifier',
+    const check = separate ? member(reviewer, 'verifier',
       `Verify ${targets} against the acceptance criteria in each brief, not by redoing the work. Read the delivered `
       + `artifacts and recompute only what the report leaves unproven or what the verdict actually turns on. Skip facts `
       + `the report already established and nobody disputes (version strings, file hashes, install paths, a second `
       + `full-suite run). Read the diff before the summary: check it stays inside each worker's declared file ownership, `
       + `that it does what the brief asked, and that no assertion was weakened or deleted just to make tests pass. Reuse `
       + `the worker's test output only when it names the same base/head; once the snapshot moves that evidence is void. `
+      + `Cover what crosses pieces: when the change touches a shared module or something its callers depend on, check the `
+      + `seam itself — all modules can be green individually and still fail where they meet. `
       + `Send one swarm_review per report: pass with a one-line reason plus the residual risk you did not cover, or `
       + `changes with file:line, observed behaviour and expected behaviour.${acceptanceText}`,
-      verifierFields)
-    add.push(check)
-    posts.push({ ...note(LEAD, [reviewer], 'brief', check.brief),
-      fact: { type: 'brief', memberId: check.id, brief: check.brief } })
+      verifierFields) : null
+    if (check) {
+      add.push(check)
+      posts.push({ ...note(LEAD, [reviewer], 'brief', check.brief),
+        fact: { type: 'brief', memberId: check.id, brief: check.brief } })
+    }
     for (const spec of batch) {
       const fields = { reviewer, briefNo: board.posts.length + posts.length + 1 }
       // 显示名只是 UI 标签；协议仍用 @name。
@@ -386,9 +400,12 @@ export function report(board, worker, evidence, briefNo) {
 export function review(board, verifier, args) {
   const worker = byName(board, args.worker)
   verifier = board.members.find(person => person.id === verifier.id)
-  if (verifier?.role !== 'verifier' || verifier.state === 'killed' || worker.role !== 'worker'
+  // 小队伍不另派验收员时，worker.reviewer 就是协调者（LEAD）：协调者以「验收者」身份签收。
+  // 这条只对「本板上确实没有独立验收员」的成员生效——有 verifier 时协调者不能代签。
+  const selfReviewed = worker.reviewer === LEAD && verifier?.role === 'coordinator'
+  if (!(verifier?.role === 'verifier' || selfReviewed) || verifier.state === 'killed' || worker.role !== 'worker'
       || worker.reviewer !== verifier.name || worker.state === 'killed') {
-    throw new Error('Only the assigned verifier may review an active worker’s report.')
+    throw new Error('Only the assigned verifier (or the coordinator when no verifier was assigned) may review an active worker’s report.')
   }
   if (!worker.report || worker.report !== args.report || worker.verdict !== 'pending') {
     throw new Error('Review the latest pending report on the board.')

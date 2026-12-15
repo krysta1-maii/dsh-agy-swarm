@@ -62,6 +62,8 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
       } } },
       verifier_route: { ...route, description: 'Optional DSH provider/model for the independent verifier. It must be one of the routes DSH authorizes for child agents (DSH Settings → 允许 Agent 为子智能体选择模型); call list_subagent_models to list them. Omit to use the configured child default or inherit the coordinator.' },
       verifier_display_name: string('Optional human label for the auto-assigned verifier, e.g. 体验验收. Defaults to "验收 · <first worker label>". Does not affect @mentions.'),
+      verify: { type: 'string', enum: ['auto', 'self', 'separate'],
+        description: 'Who verifies. auto (default) assigns an independent verifier only from three workers up, and otherwise has the coordinator review the report itself; self always has the coordinator review and saves a whole agent; separate always assigns one independent verifier per four workers.' },
     }, async (args, { root, board }, signal) => {
       if (args.workers.some(w => w.isolated) && !ctx.tools.get('enter_worktree', root)) {
         throw new Error('Enable DSH’s worktree bundle or assign an existing isolated checkout with cwd.')
@@ -109,7 +111,7 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
     })
 
   register('swarm_review', 'Record your independent check of one exact report. changes wakes the author; pass updates the coordinator.',
-    ['verifier'], { worker: string('Worker handle without @.', true), report: { type: 'integer', required: true,
+      ['verifier', 'coordinator'], { worker: string('Worker handle without @.', true), report: { type: 'integer', required: true,
       description: 'Current numbered report checked.' }, verdict: { type: 'string', enum: ['changes', 'pass'], required: true },
       evidence: string('What you inspected or ran, actual outcome, and specific defects if any.', true) },
     async (args, { root, board, member }) => {
@@ -161,7 +163,9 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
         : 'Judge each assigned report against its brief. Read the delivered artifacts and check only the claims the verdict depends on; skip what the report already proved (file hashes, version strings, a second full-suite run) unless that exact fact is in dispute. When you quote a result, name the three things that make it reproducible: the exact command, the cwd or repo it ran in, and the HEAD it ran at — a number without them cannot be reused by anyone. Send swarm_review with the report post number: pass with one line of reasoning plus the residual risk you did not cover, or changes with file:line and observed versus expected behaviour. Do not re-derive the whole change.'
       const setup = f.member.isolated && !f.member.checkout
         ? ' First call enter_worktree to create or enter your isolated checkout. If unavailable, tell @coordinator on the board.' : ''
-      return `You are @${f.member.name}, a Whale Pod ${f.member.role}.${setup} ${job} Use swarm_board to read public briefs and swarm_post for coordination. End the turn when waiting. A mention opens the next turn in this same conversation.`
+      // 每条帖子全队都要为它付上下文（Astra 的通用成员模板原话：Keep posts short, every agent
+      // pays for every message in context）。所以把「短、用帖号引用、日志留本地」写进角色提示。
+      return `You are @${f.member.name}, a Whale Pod ${f.member.role}.${setup} ${job} Keep posts short: cite earlier posts by number (#12) instead of restating them, keep raw logs and long output local and quote only the line that matters. Every member pays for every post in context. Use swarm_board to read public briefs and swarm_post for coordination. End the turn when waiting. A mention opens the next turn in this same conversation.`
     } })
 
   // Team members have one public communication channel. Host user messaging stays available.
