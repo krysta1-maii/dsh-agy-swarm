@@ -463,7 +463,11 @@ export class SwarmRuntime {
           } else {
             const version = m.role === 'worker' && m.briefNo
               ? '\nUse swarm_report with brief: ' + m.briefNo + ' for this assignment. If revised, complete and cite the new brief instead.' : ''
-            const prompt = `Swarm objective:\n${board.objective}\n\nYou are @${m.name} (${m.role}). Your public brief:\n${m.brief}${version}\n\nShared board:\n${text}`
+            // 首条消息里简报本来就会出现两次：上面这段 `Your public brief` 一次，下面 `Shared board`
+            // 里那条公开简报帖又一次。512 字符的简报就是白付一遍上下文，而子代理每次开工都要付。
+            // 只有当简报正文确实已经在将送达的文本里时才省略，其余情况保持原样（byte-identical）。
+            const briefBlock = String(text).includes(m.brief) ? '' : ` Your public brief:\n${m.brief}`
+            const prompt = `Swarm objective:\n${board.objective}\n\nYou are @${m.name} (${m.role}).${briefBlock}${version}\n\nShared board:\n${text}`
             const activation = await this.ctx.subagents.startActivation({
               provider: 'spawn', parent: root, childId: m.id, name: this.hostName(m), label: '@' + m.name,
               prompt: blocks(prompt), delivery: 'caller', signal,

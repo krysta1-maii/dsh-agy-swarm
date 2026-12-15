@@ -16,11 +16,22 @@ import { spawnSync } from 'node:child_process'
 const TEST_FILE = /(^|\/)(test|tests|__tests__)\//i
 const TEST_NAME = /\.(test|spec)\.[cm]?[jt]sx?$/i
 const ASSERT = /\bassert\.|\bexpect\(|\bt\.deepEqual\(|\bt\.assert\(|\bt\.ok\(/
+const STRONG_ASSERT = /\bassert\.(?:equal|deepEqual|strictEqual|deepStrictEqual|match|doesNotMatch|throws|doesNotThrow|rejects|doesNotReject)\s*\(|\bexpect\(|\bt\.deepEqual\(/
 const WEAK = /assert\.ok\(\s*true\s*\)|expect\(\s*true\s*\)\.toBe\(\s*true\s*\)/
 const SKIP = /\.(skip|only)\s*\(|\btest\.todo\s*\(|\bdescribe\.skip\s*\(|\bxit\s*\(|\bxdescribe\s*\(/
 const TEST_SCRIPT = /"test"\s*:/
+const TEST_SCRIPT_VALUE = /"test"\s*:\s*("(?:\\.|[^"\\])*")/
 
 const count = (lines, pattern) => lines.filter(line => pattern.test(line)).length
+
+/** Read only the changed `test` script lines; malformed JSON stays fail-closed. */
+function testCommands(lines) {
+  return lines.filter(line => TEST_SCRIPT.test(line)).map(line => {
+    const match = TEST_SCRIPT_VALUE.exec(line)
+    if (!match) return null
+    try { return JSON.parse(match[1]).trim() } catch { return null }
+  })
+}
 
 /**
  * 把一次 diff 拆成「每个文件新增/删除了哪些行」，只保留内容行（去掉 hunk 头）。
@@ -65,6 +76,12 @@ export function violations(files) {
       const added = count(file.added, ASSERT)
       if (removed > added) {
         found.push(`${file.path}: 断言净减少（删 ${removed} 条、加 ${added} 条）。要么补回断言，要么在报告里说明为什么这些断言不再成立。`)
+      } else if (removed === added) {
+        const strongRemoved = count(file.removed, STRONG_ASSERT)
+        const strongAdded = count(file.added, STRONG_ASSERT)
+        if (strongRemoved > strongAdded) {
+          found.push(`${file.path}: 强断言净减少（删 ${strongRemoved} 条、加 ${strongAdded} 条）。断言总数不变不代表强度没变，不能用真值检查替换等值/异常检查。`)
+        }
       }
     }
     for (const line of file.added) {
@@ -72,10 +89,17 @@ export function violations(files) {
       if (WEAK.test(line)) found.push(`${file.path}: 新增恒真断言 → ${line.trim()}（它永远不会失败）`)
     }
     if (/(^|\/)package\.json$/.test(file.path)) {
-      const removedScript = file.removed.some(line => TEST_SCRIPT.test(line))
-      const addedScript = file.added.some(line => TEST_SCRIPT.test(line))
-      if (removedScript && !addedScript) {
+      const removedScripts = testCommands(file.removed)
+      const addedScripts = testCommands(file.added)
+      if (removedScripts.length && !addedScripts.length) {
         found.push(`${file.path}: npm test 脚本被移除或改名，测试不再被默认执行。`)
+      }
+      for (const before of removedScripts) {
+        const preserved = before !== null && addedScripts.some(after => after !== null
+          && (after === before || after.startsWith(before) && /^\s*&&/.test(after.slice(before.length))))
+        if (addedScripts.length && !preserved) {
+          found.push(`${file.path}: npm test 脚本改变了原命令，无法证明测试范围没有缩小。保留原命令并追加检查，或在评审中明确核验。`)
+        }
       }
     }
   }

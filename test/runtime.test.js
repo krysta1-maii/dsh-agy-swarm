@@ -1142,3 +1142,21 @@ test('an unrelated auto start failure stays log-only and leaves no board', async
   f.rt.noteAutoFailure(f.root, 'Fix the flaky test', new Error('Model is absent from the selected provider’s DSH model catalog.'))
   assert.equal(f.read(), null, 'catalog and configuration failures keep the previous behaviour')
 })
+
+// 0.9.13：首条消息里简报正文原来出现两次——`Your public brief` 一次，`Shared board` 里的公开
+// 简报帖又一次。512 字符的简报就是白付一遍上下文，而每个子代理每次开工都要付。Astra 的对照
+// 分析把这个列为「纯浪费、零判断风险」的第一项。
+test('首条消息不再重复简报正文：公开简报帖已在 Shared board 里就省略 Your public brief', async t => {
+  const f = fixture(t)
+  const brief = 'BR'.repeat(256)
+  await f.publish(plan(f.read(), { workers: [{ name: 'left', brief }] }))
+  const start = f.starts.find(item => item.label === '@left')
+  assert.ok(start, 'the worker was activated')
+  const text = start.prompt[0].text
+  assert.equal(text.split(brief).length - 1, 1, 'brief 正文只出现一次')
+  assert.doesNotMatch(text, /Your public brief/, '重复的那段前缀必须去掉')
+    assert.ok(text.startsWith('Swarm objective:\n'), '首句仍是目标，实际开头：' + JSON.stringify(text.slice(0, 80)))
+  assert.match(text, /You are @left \(worker\)\./)
+  assert.match(text, /Shared board:/)
+  assert.match(text, /Use swarm_report with brief: \d+/, 'brief 编号提示仍然保留')
+})

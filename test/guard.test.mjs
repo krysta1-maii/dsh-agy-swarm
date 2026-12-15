@@ -64,6 +64,55 @@ test('guard: 移除 npm test 脚本会被拦下——测试不再被默认执行
   assert.match(found[0], /npm test 脚本被移除或改名/)
 })
 
+test('guard: npm test 缩小范围或换成空命令也算改弱，不能只看脚本名还在', () => {
+  for (const replacement of ['node --test test/smoke.test.js', 'echo tests passed']) {
+    const found = violations(parseDiff(diffOf([
+      'diff --git a/package.json b/package.json',
+      '--- a/package.json',
+      '+++ b/package.json',
+      '-    "test": "node --test test/*.test.js test/*.test.mjs",',
+      `+    "test": "${replacement}",`,
+    ])))
+    assert.equal(found.length, 1, replacement)
+    assert.match(found[0], /npm test 脚本改变了原命令/)
+  }
+})
+
+test('guard: 保留原 npm test 命令并追加检查时放行，不误伤正常扩展', () => {
+  const found = violations(parseDiff(diffOf([
+    'diff --git a/package.json b/package.json',
+    '--- a/package.json',
+    '+++ b/package.json',
+    '-    "test": "node --test test/*.test.js",',
+    '+    "test": "node --test test/*.test.js && node --test test/visual/*.test.mjs",',
+  ])))
+  assert.deepEqual(found, [])
+})
+
+test('guard: echo 里出现原命令不等于执行了原测试', () => {
+  const found = violations(parseDiff(diffOf([
+    'diff --git a/package.json b/package.json',
+    '--- a/package.json',
+    '+++ b/package.json',
+    '-    "test": "node --test test/*.test.js",',
+    '+    "test": "echo node --test test/*.test.js",',
+  ])))
+  assert.equal(found.length, 1)
+  assert.match(found[0], /npm test 脚本改变了原命令/)
+})
+
+test('guard: 等强断言换成真值断言会被拦下，即使断言总数不变', () => {
+  const found = violations(parseDiff(diffOf([
+    'diff --git a/test/value.test.js b/test/value.test.js',
+    '--- a/test/value.test.js',
+    '+++ b/test/value.test.js',
+    '-  assert.equal(actual, expected)',
+    '+  assert.ok(actual)',
+  ])))
+  assert.equal(found.length, 1)
+  assert.match(found[0], /强断言净减少/)
+})
+
 test('guard: 正常的新增测试放行，不误伤', () => {
   const found = violations(parseDiff(diffOf([
     'diff --git a/test/new.test.js b/test/new.test.js',
