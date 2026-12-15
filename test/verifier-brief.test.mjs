@@ -194,3 +194,16 @@ test('source scan: no stale replay-everything wording survives anywhere under sr
   }
   assert.deepEqual(stale, [], '旧文案只允许存在于回归断言的否定匹配中')
 })
+
+// 0.9.22：真实小任务里发现的规格矛盾——简报正文写「求和后舍入」，验收项写的是逐行舍入的
+// 数字。worker 当时选择按验收项实现并上报，这个行为要固定下来：可执行的检查才是契约。
+test('规格正文与验收项冲突时，worker 按验收项实现并上报', () => {
+  const f = promptHarness()
+  const worker = f.prompt(f.workerAgent)
+  assert.match(worker, /When the brief text and its declared acceptance checks disagree, the checks are the contract/)
+  assert.match(worker, /never quietly pick one/)
+  // 协调者一侧：两个描述指向同一契约，冲突由协调者裁决
+  const coordinator = f.prompt(f.rootAgent)
+  assert.match(coordinator, /Your prose and your acceptance checks are two descriptions of one contract/)
+  assert.match(coordinator, /never leave a worker to guess which one you meant/)
+})
