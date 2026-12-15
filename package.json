@@ -1,6 +1,6 @@
 {
   "name": "@tigaly/dsh-whale-pod",
-  "version": "0.9.18",
+  "version": "0.9.19",
   "description": "Whale Pod named parallel workers, public mentions and independent verification for DeepSeek Harness.",
   "type": "module",
   "main": "./index.js",
@@ -28,6 +28,7 @@
     "src",
     "assets",
     "tools/guard-shortcuts.mjs",
+    "tools/browser-check.mjs",
     "lib/client.js",
     "lib/avatar.js",
     "lib/typert.host.js",
