@@ -166,6 +166,20 @@ test('role prompt: worker and coordinator prompts are not rewritten by the verif
   assert.doesNotMatch(coordinator, /Judge each assigned report/i, '协调者不承担逐份验收')
 })
 
+// 0.9.12：两个验收者对着同一个 HEAD 报出 342/313/0/29 与 301/300/1 两个互斥数字，
+// 差别只在 cwd、命令子集和快照没说清。所以「可复核」必须写进提示词，而不是靠人自觉。
+test('证据三件套：命令 + cwd/repo + HEAD，缺一不可复用', () => {
+  const f = promptHarness()
+  const prompt = f.prompt(f.verifierAgent)
+  assert.match(prompt, /name the three things that make it reproducible/)
+  assert.match(prompt, /the exact command, the cwd or repo it ran in, and the HEAD it ran at/)
+  assert.match(prompt, /a number without them cannot be reused by anyone/)
+  // 协调者要知道：验收命令必须带绝对 repo 路径，否则 cwd=D:\pi 直接 fatal
+  const coordinator = f.prompt(f.rootAgent)
+  assert.match(coordinator, /Write each acceptance command with the absolute repo path/)
+  assert.match(coordinator, /a bare "git diff" fails when the session cwd is not a repository/)
+})
+
 test('source scan: no stale replay-everything wording survives anywhere under src/', async () => {
   const dir = new URL('../src/', import.meta.url)
   const files = (await readdir(dir)).filter(name => name.endsWith('.js'))
