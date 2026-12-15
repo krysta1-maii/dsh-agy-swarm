@@ -210,6 +210,22 @@ test('右侧栏标签复用 SessionPage 窄栏形态并保持四页签与页签�
   assert.match(block('.agy-session.is-side-panel .agy-stats'), /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(block('.agy-session.is-side-panel .agy-session-scroll'), /padding:10px 12px 16px/);
   assert.match(block('.agy-start.is-side-panel'), /padding:14px 12px/);
+  // 右栏贴底（用户反馈：侧栏先窄后宽，发帖框停在中间下不来）。两个成因各有一条硬约束：
+  // ① 宿主把 --dsh-composer-height 注册成带 152px 初始值的 @property（inherits:true），
+  //    var(...,0px) 的兜底永远不生效，右栏里没有宿主输入栏要避让，sticky 的 bottom 必须钉回 0；
+  // ② 发帖框在滚动盒内容末尾，sticky 只能上顶不能下推，内容比滚动盒矮时会停在中间，
+  //    所以滚动盒到讨论板整条链必须能伸展，末端用 margin-top:auto 吃掉剩余空间。
+  assert.ok(/\.agy-session\.is-side-panel \.agy-session-scroll\{[^}]*display:flex;flex-direction:column[^}]*\}/
+    .test(source), 'the side-panel scrollport must be a flex column so content can fill it')
+  assert.match(block('.agy-session.is-side-panel .agy-discussion-panel>.agy-composer-wrap'),
+    /margin-top:auto/, 'the composer must be pushed to the bottom when content is shorter than the scrollport')
+  assert.match(block('.agy-session.is-side-panel .agy-discussion-panel>.agy-composer-wrap'),
+    /bottom:0/, 'the registered 152px initial value must not lift the right-rail composer')
+  for (const selector of ['.agy-session.is-side-panel .agy-session-inner',
+    '.agy-session.is-side-panel .agy-session-content',
+    '.agy-session.is-side-panel .agy-discussion-panel']) {
+    assert.match(block(selector), /flex:1 0 auto/, `${selector} must stretch inside the scrollport`)
+  }
   // 窄栏规则必须排在基础版式之后：同优先级下只有后者生效。
   const base = source.indexOf('.agy-session{--agy-sticky-tabs:58px');
   const narrow = source.indexOf('.agy-session.is-side-panel{--agy-sticky-tabs:44px');
