@@ -27,6 +27,7 @@
     "index.js",
     "src",
     "assets",
+    "tools/guard-shortcuts.mjs",
     "lib/client.js",
     "lib/avatar.js",
     "lib/typert.host.js",
