@@ -2701,6 +2701,45 @@ test('settings can create, save and reopen an inherited team without a model cat
   assert.ok(stored.rules[0].workers.every(worker => !worker.provider && !worker.model && !worker.reasoningEffort))
   const reopened = createSettingsHarness(remote)
   reopened.render(); await reopened.flush()
-  assert.equal(reopened.rules().length, 1)
-  assert.equal(reopened.rules()[0].props.rule.id, stored.rules[0].id)
+    assert.equal(reopened.rules().length, 1)
+    assert.equal(reopened.rules()[0].props.rule.id, stored.rules[0].id)
+  })
+
+// 0.9.9：会话面板（conversation.session.panel.section）与子代理 footer 原来挂的是整块
+// LegacyBoard（三页签 + 搜索 + 完整消息流），和「鲸群」视图、右栏标签重复且吃掉高度。
+// 现在两处都只画一行状态条，点击开右栏标签；拿不到会话时退化成不可点的纯展示。
+test('会话面板与子代理 footer 只画一行鲸群状态，点击开右栏标签', () => {
+  const ui = createSessionHarness(async () => ({ config: {} }))
+  const board = boardFixture()
+  const opened = []
+  const rendered = ui.render(ui.components.LivePanel, {
+    useProjection: key => key === `agySwarm` ? board : undefined,
+    sessionId: 'session-A',
+    openWhale: (sessionId, tab) => { opened.push([sessionId, tab]); return 'side' },
+  }, true)
+  assert.equal(rendered.type, 'button', 'the strip is one clickable line, not a board')
+  assert.match(rendered.props.className, /agy-strip/)
+  assert.equal(rendered.props.disabled, false)
+  assert.equal(rendered.props['data-phase'], 'active')
+  // 整块讨论板不该再出现：页签栏（>=3 项）、筛选栏、消息流都没有
+  assert.equal(ui.findAll(rendered, node => Array.isArray(node.props?.items) && node.props.items.length >= 3).length, 0)
+  rendered.props.onClick()
+  assert.deepEqual(opened, [['session-A', 'overview']])
+
+  // footer 槽位可能不给 sessionId：用 resolveSessionId 兜底，仍然可点且指向屏幕上的会话
+  const fallback = ui.render(ui.components.LivePanel, {
+    useProjection: key => key === `agySwarm` ? board : undefined,
+    openWhale: (sessionId, tab) => { opened.push([sessionId, tab]) },
+    resolveSessionId: () => 'session-B',
+  }, true)
+  fallback.props.onClick()
+  assert.deepEqual(opened[1], ['session-B', 'overview'])
+
+  // 完全没有会话线索时不渲染死按钮
+  const inert = ui.render(ui.components.LivePanel, {
+    useProjection: key => key === `agySwarm` ? board : undefined,
+  }, true)
+  assert.equal(inert.props.disabled, true)
+  assert.equal(ui.render(ui.components.LivePanel, { useProjection: () => undefined }, true), null,
+    'no board means no placeholder at all')
 })
