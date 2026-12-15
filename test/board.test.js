@@ -475,3 +475,23 @@ test('改判不带 patch 时保持原样，不静默清空验收项', () => {
   assert.deepEqual(worker.owns, ['src/a.js'])
   assert.doesNotMatch(j.board.posts.at(-1).text, /previous commands are void/, '没改就不该发作废通知')
 })
+
+// 0.9.21：冒烟实测发现的缺口——verify:self 时不建验收者，而验收项原本只被摊进「验收者简报」，
+// 于是首版验收项在板上根本看不见。协调者代验时恰恰最需要看到它。
+test('verify:self 时验收项要单独发给协调者，否则代验的人看不到', () => {
+  const acceptance = [{ command: 'node tools/x.mjs', expect: 'gap: 17' }]
+  const selfBoard = journal()
+  selfBoard.append(plan(selfBoard.board, { workers: [{ name: 'fix-1', brief: 'Do it', acceptance }], verify: 'self' }))
+  assert.equal(selfBoard.board.members.filter(m => m.role === 'verifier').length, 0)
+  const notice = selfBoard.board.posts.find(post => /^Acceptance for @fix-1/.test(post.text))
+  assert.ok(notice, '必须有一条给协调者的验收项通知')
+  assert.deepEqual(notice.to, ['coordinator'])
+  assert.match(notice.text, /coordinator verifies this one/)
+  assert.match(notice.text, /@fix-1: `node tools\/x\.mjs` → `gap: 17`/)
+
+  // 有独立验收员时不需要这条：验收项走验收者简报
+  const separate = journal()
+  separate.append(plan(separate.board, { workers: [{ name: 'fix-1', brief: 'Do it', acceptance }] }))
+  assert.equal(separate.board.posts.filter(post => /^Acceptance for @fix-1/.test(post.text)).length, 0)
+  assert.match(byName(separate.board, 'verifier').brief, /Run exactly these declared acceptance commands/)
+})

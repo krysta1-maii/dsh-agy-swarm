@@ -294,6 +294,13 @@ export function plan(board, args, defaultRoute, defaultOrigin = 'inherited') {
       add.push(worker)
       posts.push({ ...note(LEAD, [worker.name], 'brief', worker.brief),
         fact: { type: 'brief', memberId: worker.id, brief: worker.brief, reviewer } })
+      // 没有独立验收员时（verify: self），验收项没有「验收者简报」可以承载——它只存在
+      // 成员的 acceptance 字段里，板上看不见。协调者代验时正是最需要看到它的，所以单独发一条。
+      if (!separate && Array.isArray(fields.acceptance) && fields.acceptance.length) {
+        posts.push({ ...note(LEAD, [LEAD], 'post',
+          `Acceptance for @${worker.name} (coordinator verifies this one): `
+          + `run exactly these and compare the actual output: ${acceptanceLines(worker.name, fields.acceptance).join('; ')}.`) })
+      }
     }
     i += batch.length
   }
