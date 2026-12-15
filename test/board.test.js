@@ -430,3 +430,48 @@ test('签收必须给出残余风险，且它进帖子与事实两处', () => {
   assert.equal(post.fact.residualRisk, 'The mobile layout was not re-rendered.', '事实里也要有，才能被门禁读到')
   assert.equal(finish(j.board, 'Signed with the risk named.').phase, 'complete')
 })
+
+// 0.9.20：改判只能换 brief 的时代，改了验收标准验收者还在跑旧命令——协调者以为门关上了，
+// 实际上验收者手里是上一版标准。现在 revise 可以连 acceptance/owns 一起换，并且必须
+// 明确告诉验收者「旧命令作废」。
+test('改判可以替换验收项与文件归属，并明确通知验收者旧命令作废', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: [{ name: 'fix-1', brief: 'First pass', owns: ['src/a.js'],
+    acceptance: [{ command: 'node tools/a.mjs', expect: 'gap: 17' }] }] }))
+  assert.deepEqual(byName(j.board, 'fix-1').acceptance, [{ command: 'node tools/a.mjs', expect: 'gap: 17' }])
+  j.append(revise(j.board, 'coordinator', byName(j.board, 'fix-1'), 'Second pass', undefined, {
+    owns: ['src/b.js', 'test/b.test.js'],
+    acceptance: [{ command: 'node tools/b.mjs', expect: 'gap: 0' }],
+  }))
+  const worker = byName(j.board, 'fix-1')
+  assert.deepEqual(worker.acceptance, [{ command: 'node tools/b.mjs', expect: 'gap: 0' }], '验收项被替换而不是叠加')
+  assert.deepEqual(worker.owns, ['src/b.js', 'test/b.test.js'], '归属也被替换')
+  const notice = j.board.posts.at(-1)
+  assert.deepEqual(notice.to, ['verifier'], '通知发给验收者')
+  assert.match(notice.text, /The previous commands are void/)
+  assert.match(notice.text, /@fix-1: `node tools\/b\.mjs` → `gap: 0`/)
+  assert.match(notice.text, /File ownership for @fix-1 is now: src\/b\.js, test\/b\.test\.js/)
+})
+
+test('改判换归属仍然不许与别人撞车，但可以换自己的', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: [
+    { name: 'left', brief: 'L', owns: ['src/left.js'] },
+    { name: 'right', brief: 'R', owns: ['src/right.js'] },
+  ] }))
+  assert.throws(() => revise(j.board, 'coordinator', byName(j.board, 'left'), 'L2', undefined,
+    { owns: ['src/right.js'] }), /already owns/)
+  assert.doesNotThrow(() => revise(j.board, 'coordinator', byName(j.board, 'left'), 'L2', undefined,
+    { owns: ['src/left.js', 'test/left.test.js'] }), '换自己的归属不该撞到自己')
+})
+
+test('改判不带 patch 时保持原样，不静默清空验收项', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: [{ name: 'fix-1', brief: 'A', owns: ['src/a.js'],
+    acceptance: [{ command: 'node tools/a.mjs', expect: '17' }] }] }))
+  j.append(revise(j.board, 'coordinator', byName(j.board, 'fix-1'), 'A reworded'))
+  const worker = byName(j.board, 'fix-1')
+  assert.deepEqual(worker.acceptance, [{ command: 'node tools/a.mjs', expect: '17' }])
+  assert.deepEqual(worker.owns, ['src/a.js'])
+  assert.doesNotMatch(j.board.posts.at(-1).text, /previous commands are void/, '没改就不该发作废通知')
+})

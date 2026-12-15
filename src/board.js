@@ -180,6 +180,8 @@ function assertOwnershipFree(board, batch) {
   const claims = []
   for (const item of board.members) {
     if (item.state === 'killed' || !Array.isArray(item.owns)) continue
+    // 改判自己（revise）时，自己原有的声明不算冲突。
+    if (batch.some(spec => spec.id && spec.id === item.id)) continue
     for (const path of item.owns) claims.push({ name: item.name, path: ownsPath(path) })
   }
   for (const spec of batch) {
@@ -323,15 +325,46 @@ export function message(board, from, text, to = parseMentions(text)) {
   return { posts: [note(from, recipients(board, to, from), 'post', nonblank(text, 'message'))] }
 }
 
-export function revise(board, from, worker, brief, expectedBriefNo) {
+/** Render one worker's executable acceptance checks the way the verifier brief states them. */
+const acceptanceLines = (name, acceptance) => (acceptance ?? []).map(item =>
+  `@${String(name).trim()}: \`${nonblank(item?.command, 'acceptance.command')}\` → \`${nonblank(item?.expect, 'acceptance.expect')}\``)
+
+const normalizeAcceptance = acceptance => acceptance.map(item => ({
+  command: nonblank(item?.command, 'acceptance.command'),
+  expect: nonblank(item?.expect, 'acceptance.expect'),
+}))
+
+// 改判可以连「文件归属」和「可执行验收项」一起换。只换 brief 会留下旧的 acceptance——
+// 验收者照样跑旧命令、按旧标准签收，而协调者以为验收标准已经变了。
+export function revise(board, from, worker, brief, expectedBriefNo, patch = {}) {
   if (worker.role !== 'worker' || worker.state === 'killed') throw new Error('Select an assigned worker.')
   if (expectedBriefNo !== undefined && expectedBriefNo !== briefVersion(board, worker)) {
     throw new Error('The brief changed while you were editing. Copy your draft and reopen the latest brief before saving.')
   }
   brief = nonblank(brief, 'replacement brief')
-  return { update: [{ id: worker.id, brief, briefNo: board.posts.length + 1, report: 0, verdict: 'pending' }],
-    posts: [{ ...note(from, [worker.name], 'post', revisionPrefix + brief),
-      fact: { type: 'brief', memberId: worker.id, brief, reviewer: worker.reviewer } }] }
+  const update = { id: worker.id, brief, briefNo: board.posts.length + 1, report: 0, verdict: 'pending' }
+  if (patch.owns !== undefined) {
+    if (!Array.isArray(patch.owns) || !patch.owns.length) throw new Error('owns must list the files this worker now owns.')
+    assertOwnershipFree(board, [{ name: worker.name, id: worker.id, owns: patch.owns }])
+    update.owns = patch.owns.map(path => nonblank(path, 'owns'))
+  }
+  if (patch.acceptance !== undefined) {
+    if (!Array.isArray(patch.acceptance)) throw new Error('acceptance must be an array of command/expect checks.')
+    update.acceptance = normalizeAcceptance(patch.acceptance)
+  }
+  const posts = [{ ...note(from, [worker.name], 'post', revisionPrefix + brief),
+    fact: { type: 'brief', memberId: worker.id, brief, reviewer: worker.reviewer } }]
+  // 验收标准/归属换了就必须让验收者知道：它手里的旧命令和旧范围都已经过期。
+  const changed = []
+  if (update.acceptance !== undefined) {
+    changed.push(`Acceptance for @${worker.name} changed. The previous commands are void; re-verify against these — `
+      + `run exactly them and compare the actual output: ${acceptanceLines(worker.name, update.acceptance).join('; ')}.`)
+  }
+  if (update.owns !== undefined) {
+    changed.push(`File ownership for @${worker.name} is now: ${update.owns.join(', ')}. Keep the diff inside it.`)
+  }
+  if (changed.length) posts.push({ ...note(from, [worker.reviewer || LEAD], 'post', changed.join(' ')) })
+  return { update: [update], posts }
 }
 
 export function retire(board, m) {

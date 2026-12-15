@@ -122,9 +122,19 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
 
   register('swarm_manage', 'Replace a worker’s brief (revise invalidates prior approval), retire a member, or change a waiting member’s authorized DSH model.',
     lead, { action: { type: 'string', enum: ['revise', 'remove', 'model'], required: true }, member: string('Member handle without @.', true),
-      brief: string('Complete replacement brief for revise.'), route },
+      brief: string('Complete replacement brief for revise.'),
+      owns: { type: 'array', items: { type: 'string' },
+        description: 'For revise: replace this worker’s file ownership. Rejected when it collides with another live member. Omit to keep the current ownership.' },
+      acceptance: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
+        command: string('Exact command the verifier can run, including the absolute repo path.', true),
+        expect: string('The output or exit condition that proves it.', true),
+      } }, description: 'For revise: replace the executable acceptance checks. The verifier is told the previous commands are void. Omit to keep the current checks.' },
+      route },
     async (args, { root, board }, signal) => {
-      if (args.action === 'revise') await rt.publish(root, board.id, revise(board, LEAD, byName(board, args.member), args.brief))
+      if (args.action === 'revise') {
+        await rt.publish(root, board.id, revise(board, LEAD, byName(board, args.member), args.brief, undefined,
+          { owns: args.owns, acceptance: args.acceptance }))
+      }
       else if (args.action === 'remove') await rt.remove(root, board, args.member)
       else await switchModel(rt, root, board, args.member, args.route, signal, false)
       return 'Updated @' + args.member
