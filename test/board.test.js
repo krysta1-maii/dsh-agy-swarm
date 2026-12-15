@@ -325,3 +325,45 @@ test('auto-assigned verifiers carry a readable display name and keep it through 
     assert.match(brief, /residual risk you did[\s\S]*not cover/, 'a pass must name the risk it did not cover')
     assert.doesNotMatch(brief, /exercise the stated acceptance criteria/, 'the old replay-everything wording must not come back')
   })
+
+  // 0.9.11：并行施工靠「文件归属」而不是口头约定——两个成员认领同一文件必须被拒绝，
+  // 前缀关系也算重叠（src 覆盖 src/x），否则两个 worktree 会改同一行然后合并冲突。
+  test('文件归属重叠会被拒绝，前缀关系也算重叠', () => {
+    const j = journal()
+    j.append(plan(j.board, { workers: [
+      { name: 'left', brief: 'Left side', owns: ['src/board.js', 'test/board.test.js'] },
+      { name: 'right', brief: 'Right side', owns: ['src/tools.js'] },
+    ] }))
+    assert.deepEqual(byName(j.board, 'left').owns, ['src/board.js', 'test/board.test.js'])
+    // 同一文件
+    assert.throws(() => plan(j.board, { workers: [{ name: 'dup', brief: 'Dup', owns: ['src/tools.js'] }] }),
+      /@dup claims src\/tools\.js, which @right already owns/)
+    // 目录覆盖其下文件（前缀）
+    assert.throws(() => plan(j.board, { workers: [{ name: 'dir', brief: 'Dir', owns: ['src'] }] }),
+      /@dir claims src, which @left already owns/)
+    // 归一化：反斜杠、./ 前缀、大小写、尾斜杠都算同一路径
+    assert.throws(() => plan(j.board, { workers: [{ name: 'norm', brief: 'Norm', owns: ['.\\SRC\\Tools.JS\\'] }] }),
+      /@norm claims src\/tools\.js/)
+    // 互不重叠时放行
+    assert.doesNotThrow(() => plan(j.board, { workers: [{ name: 'free', brief: 'Free', owns: ['docs/'] }] }))
+  })
+
+  // 0.9.11：验收项必须可执行。自由文本 brief 没法被「直接跑」，验收者只能自由发挥，
+  // 于是去复算哈希、重跑全套；结构化 command → expect 才能把验收变成比对。
+  test('结构化验收项会进入验收简报，供验收者直接执行', () => {
+    const j = journal()
+    j.append(plan(j.board, { workers: [{
+      name: 'fix-1', brief: 'Fix the composer',
+      acceptance: [{ command: 'node N:/pi-tmp/measure-composer.mjs', expect: '"gapToScrollportBottom": 17' }],
+    }] }))
+    const worker = byName(j.board, 'fix-1')
+    assert.deepEqual(worker.acceptance, [{ command: 'node N:/pi-tmp/measure-composer.mjs', expect: '"gapToScrollportBottom": 17' }])
+    const brief = byName(j.board, 'verifier').brief
+    assert.match(brief, /Run exactly these declared acceptance commands/)
+    assert.match(brief, /@fix-1: `node N:\/pi-tmp\/measure-composer\.mjs` → `"gapToScrollportBottom": 17`/)
+    assert.match(brief, /If one cannot run, say why instead of inventing a substitute check/)
+    // 没有验收项时不塞空话
+    const plain = journal()
+    plain.append(plan(plain.board, { workers: [{ name: 'no-check', brief: 'Nothing to run' }] }))
+    assert.doesNotMatch(byName(plain.board, 'verifier').brief, /Run exactly these declared acceptance commands/)
+  })

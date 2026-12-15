@@ -29,6 +29,12 @@ const memberSchema = z.object({
   // 在 apply 与 wire 两处被静默丢弃，界面上永远只显示 @别名。
   displayName: z.string().optional(),
   cwd: z.string().optional(), route: routeSchema.optional(),
+  // 文件归属：并行施工时谁负责哪些路径。重叠会被 plan() 直接拒绝，
+  // 这样「各自在自己的 worktree 里改自己的文件」是协议保证的，而不是口头约定。
+  owns: z.array(z.string()).optional(),
+  // 可执行的验收项：命令 → 期望输出。自由文本的 brief 没法被验收者「直接跑」，
+  // 于是只能自由发挥；这一项就是把验收从「判断」变成「比对」的载体。
+  acceptance: z.array(z.object({ command: z.string(), expect: z.string() })).optional(),
   routeOrigin: z.enum(['explicit', 'default', 'inherited']).optional(), pendingRoute: z.boolean().optional(),
   isolated: z.boolean().optional(), checkout: checkoutSchema.optional(),
   started: z.boolean(), state: z.enum(['waiting', 'working', 'paused', 'killed']),
@@ -161,11 +167,36 @@ export function byName(board, name) {
   return found
 }
 
+/** Normalize one ownership spec so `src/x`, `./src/x` and `src\x` compare equal. */
+const ownsPath = value => String(value).trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase()
+
+/** Two ownership specs collide when either path is a prefix of the other (`src` covers `src/x`). */
+const ownsCollide = (a, b) => a === b || a.startsWith(b + '/') || b.startsWith(a + '/')
+
+/** Reject overlapping file ownership so parallel workers never edit the same file. */
+function assertOwnershipFree(board, batch) {
+  const claims = []
+  for (const item of board.members) {
+    if (item.state === 'killed' || !Array.isArray(item.owns)) continue
+    for (const path of item.owns) claims.push({ name: item.name, path: ownsPath(path) })
+  }
+  for (const spec of batch) {
+    if (!Array.isArray(spec.owns) || !spec.owns.length) continue
+    const mine = spec.owns.map(path => ({ name: spec.name.trim(), path: ownsPath(nonblank(path, 'owns')) }))
+    for (const claim of mine) {
+      const hit = claims.find(other => ownsCollide(claim.path, other.path))
+      if (hit) throw new Error(`@${claim.name} claims ${claim.path}, which @${hit.name} already owns. Split the files or run the work in sequence.`)
+    }
+    claims.push(...mine)
+  }
+}
+
 // Commit all assignments and public briefs before any child can read the board.
 export function plan(board, args, defaultRoute, defaultOrigin = 'inherited') {
   if (!Array.isArray(args.workers) || !args.workers.length) throw new Error('Supply at least one worker.')
   const existing = new Set(board.members.map(m => m.name))
   const groups = new Set(board.members.map(m => m.group).filter(Boolean))
+  assertOwnershipFree(board, args.workers)
   const names = args.workers.map(spec => {
     const name = validAlias(nonblank(spec.name, 'name'))
     if (existing.has(name) || groups.has(name)) throw new Error(`Name already in use: ${name}`)
@@ -196,12 +227,26 @@ export function plan(board, args, defaultRoute, defaultOrigin = 'inherited') {
     // 验收的价值在于「独立判断」，不在于「独立重做」。旧文案要求 exercise the stated acceptance
     // criteria，结果验收者把作者已经给出证据的环境事实（哈希、版本、安装路径）和整轮测试重演一遍，
     // 线性烧 token 却几乎不提高置信度。现在明确收窄：只核「结论所依赖的那些主张」。
+    // 有结构化验收项时直接把它们摊进验收简报：验收者只需要「跑这条命令、比对这段输出」，
+    // 不需要自己猜该验什么——猜是复算哈希、重跑全套的根源。
+    const checks = []
+    for (const spec of batch) {
+      for (const item of spec.acceptance ?? []) {
+        checks.push(`@${String(spec.name).trim()}: \`${nonblank(item?.command, 'acceptance.command')}\` → \`${nonblank(item?.expect, 'acceptance.expect')}\``)
+      }
+    }
+    const acceptanceText = checks.length
+      ? ` Run exactly these declared acceptance commands and compare their actual output: ${checks.join('; ')}. If one cannot run, say why instead of inventing a substitute check.`
+      : ''
     const check = member(reviewer, 'verifier',
       `Verify ${targets} against the acceptance criteria in each brief, not by redoing the work. Read the delivered `
       + `artifacts and recompute only what the report leaves unproven or what the verdict actually turns on. Skip facts `
       + `the report already established and nobody disputes (version strings, file hashes, install paths, a second `
-      + `full-suite run). Send one swarm_review per report: pass with a one-line reason plus the residual risk you did `
-      + `not cover, or changes with file:line, observed behaviour and expected behaviour.`,
+      + `full-suite run). Read the diff before the summary: check it stays inside each worker's declared file ownership, `
+      + `that it does what the brief asked, and that no assertion was weakened or deleted just to make tests pass. Reuse `
+      + `the worker's test output only when it names the same base/head; once the snapshot moves that evidence is void. `
+      + `Send one swarm_review per report: pass with a one-line reason plus the residual risk you did not cover, or `
+      + `changes with file:line, observed behaviour and expected behaviour.${acceptanceText}`,
       verifierFields)
     add.push(check)
     posts.push({ ...note(LEAD, [reviewer], 'brief', check.brief),
@@ -220,6 +265,13 @@ export function plan(board, args, defaultRoute, defaultOrigin = 'inherited') {
       }
       if (spec.cwd) fields.cwd = nonblank(spec.cwd, 'cwd')
       if (spec.isolated) fields.isolated = true
+      if (Array.isArray(spec.owns) && spec.owns.length) fields.owns = spec.owns.map(path => nonblank(path, 'owns'))
+      if (Array.isArray(spec.acceptance) && spec.acceptance.length) {
+        fields.acceptance = spec.acceptance.map(item => ({
+          command: nonblank(item?.command, 'acceptance.command'),
+          expect: nonblank(item?.expect, 'acceptance.expect'),
+        }))
+      }
       const worker = member(spec.name.trim(), 'worker', nonblank(spec.brief, 'brief'), fields)
       add.push(worker)
       posts.push({ ...note(LEAD, [worker.name], 'brief', worker.brief),

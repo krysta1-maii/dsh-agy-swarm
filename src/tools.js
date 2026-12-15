@@ -12,7 +12,7 @@ const route = { type: 'object',
 const output = { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] }
 const lead = ['coordinator'], allRoles = ['coordinator', 'worker', 'verifier']
 
-const coordinatorPolicy = `You coordinate this Whale Pod in the current conversation. Use swarm_assign to name independent workers and publish one self-contained brief per worker. Each brief defines ownership, exclusions, deliverables and acceptance checks. Keep acceptance checks to the few behaviours that actually prove the work: a check that restates facts the artifact already carries (version strings, file hashes) only makes the verifier redo work. Partition overlapping edits or sequence dependent work with board mentions. Use a shared directory by default. When isolation is requested, use an existing checkout as cwd, or have the worker use the host's enabled worktree tools and publish its branch and integration evidence. Ask for changes to land before verification and retirement.
+const coordinatorPolicy = `You coordinate this Whale Pod in the current conversation. Use swarm_assign to name independent workers and publish one self-contained brief per worker. Each brief defines ownership, exclusions, deliverables and acceptance checks. Declare each worker's files with owns: ownership may not overlap a live member, and the batch is rejected if it does, so parallel workers never edit the same file. Keep acceptance checks to the few behaviours that actually prove the work: a check that restates facts the artifact already carries (version strings, file hashes) only makes the verifier redo work. Parallel work runs in isolated worktrees (isolated: true); you merge each branch into the main line only after its verifier passes. When a review catches a shortcut — a weakened assertion, a skipped test, evidence that no longer matches the snapshot — write it into the repository's CI as a hard guard rather than fixing only that one instance.
 The runtime assigns independent verifiers. Route questions through swarm_post; use the revise action of swarm_manage when acceptance criteria change. End your turn between reports so the user can steer. When idle, do not poll. Use swarm_finish only after every retained worker has a current pass. Tell the user what was verified, what was retired and what remains uncertain. The user can inspect /swarm board.`
 
 export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
@@ -52,6 +52,12 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
         brief: string('Self-contained task, allowed scope, exclusions and acceptance criteria.', true),
         group: string('Optional shared handle, e.g. fixes.'), cwd: string('Optional existing checkout directory.'),
         isolated: { type: 'boolean', description: 'Have this worker create or enter a dedicated Git worktree with the native enter_worktree tool before working.' },
+        owns: { type: 'array', items: { type: 'string' },
+          description: 'Files or directories this worker owns, e.g. ["src/board.js","test/board.test.js"]. Ownership must not overlap any other live member: the batch is rejected, so parallel workers never edit the same file. A path covers everything under it.' },
+        acceptance: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
+          command: string('Exact command the verifier can run, including the repo path or cwd it needs.', true),
+          expect: string('The output or exit condition that proves it, e.g. "gap: 17" or "exit 0".', true),
+        } }, description: 'Executable acceptance checks. The verifier runs exactly these and compares output instead of inventing its own checks. Prefer one or two that prove the behaviour; do not restate version strings or hashes.' },
         route,
       } } },
       verifier_route: { ...route, description: 'Optional DSH provider/model for the independent verifier. It must be one of the routes DSH authorizes for child agents (DSH Settings → 允许 Agent 为子智能体选择模型); call list_subagent_models to list them. Omit to use the configured child default or inherit the coordinator.' },

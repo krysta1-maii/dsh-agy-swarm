@@ -57,6 +57,8 @@ const SCHEMA = {
         reasoningEffort: 'string (optional)',
       },
       routeOrigin: 'explicit | default | inherited (optional for legacy boards)',
+      owns: 'array of strings (optional); files this member owns, no overlap with other live members',
+      acceptance: 'array of { command, expect } (optional); executable checks the verifier runs',
       pendingRoute: 'boolean (optional)',
       deliveryHold: 'capacity | closing | null (optional)',
       isolated: 'boolean (optional)',

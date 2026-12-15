@@ -1,0 +1,91 @@
+// 0.9.11 硬护栏回归：审查里抓到过的「走捷径」必须由 CI 拦住，而不是靠下一次审查再抓一次。
+// 这里只测纯函数（parseDiff / violations / resolveBase），不依赖真实 git 历史，
+// 所以任何机器、任何分支状态都能跑。
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { parseDiff, violations } from '../tools/guard-shortcuts.mjs'
+
+const diffOf = hunks => hunks.join('\n')
+
+test('guard: 断言净减少会被拦下——这正是「改测试让实现变绿」的形态', () => {
+  const diff = diffOf([
+    'diff --git a/test/foo.test.js b/test/foo.test.js',
+    '--- a/test/foo.test.js',
+    '+++ b/test/foo.test.js',
+    '-  assert.equal(a, 1)',
+    '-  assert.equal(b, 2)',
+    '+  assert.equal(a, 1)',
+  ])
+  const found = violations(parseDiff(diff))
+  assert.equal(found.length, 1)
+  assert.match(found[0], /test\/foo\.test\.js: 断言净减少（删 2 条、加 1 条）/)
+})
+
+test('guard: 新增 skip/only/todo 会被拦下——把失败藏起来也算捷径', () => {
+  const diff = diffOf([
+    'diff --git a/test/bar.test.js b/test/bar.test.js',
+    '--- a/test/bar.test.js',
+    '+++ b/test/bar.test.js',
+    "+test.skip('slow case', () => {})",
+    "+describe.only('focused', () => {})",
+    "+test.todo('later')",
+  ])
+  const found = violations(parseDiff(diff))
+  assert.equal(found.length, 3)
+  assert.match(found[0], /新增跳过\/独占标记 → test\.skip/)
+  assert.match(found[1], /新增跳过\/独占标记 → describe\.only/)
+  assert.match(found[2], /新增跳过\/独占标记 → test\.todo/)
+})
+
+test('guard: 恒真断言与删除测试文件都会被拦下', () => {
+  const weak = violations(parseDiff(diffOf([
+    'diff --git a/test/baz.test.js b/test/baz.test.js',
+    '--- a/test/baz.test.js',
+    '+++ b/test/baz.test.js',
+    '+  assert.ok(true)',
+  ])))
+  assert.match(weak[0], /新增恒真断言 → assert\.ok\(true\)/)
+  const removed = violations(parseDiff(diffOf([
+    'diff --git a/test/old.test.js b/test/old.test.js',
+    '--- a/test/old.test.js',
+    '+++ b/test/old.test.js',
+    'deleted file mode 100644',
+  ])))
+  assert.match(removed[0], /测试文件被删除/)
+})
+
+test('guard: 移除 npm test 脚本会被拦下——测试不再被默认执行', () => {
+  const found = violations(parseDiff(diffOf([
+    'diff --git a/package.json b/package.json',
+    '--- a/package.json',
+    '+++ b/package.json',
+    '-    "test": "node --test test/*.test.js"',
+  ])))
+  assert.match(found[0], /npm test 脚本被移除或改名/)
+})
+
+test('guard: 正常的新增测试放行，不误伤', () => {
+  const found = violations(parseDiff(diffOf([
+    'diff --git a/test/new.test.js b/test/new.test.js',
+    '--- a/test/new.test.js',
+    '+++ b/test/new.test.js',
+    "+test('does the thing', () => { assert.equal(1, 1) })",
+    'diff --git a/src/board.js b/src/board.js',
+    '--- a/src/board.js',
+    '+++ b/src/board.js',
+    '-  const old = 1',
+    '+  const next = 1',
+  ])))
+  assert.deepEqual(found, [])
+})
+
+test('guard: 同一文件里删断言又补等价断言（净不减少）放行', () => {
+  const found = violations(parseDiff(diffOf([
+    'diff --git a/test/moved.test.js b/test/moved.test.js',
+    '--- a/test/moved.test.js',
+    '+++ b/test/moved.test.js',
+    '-  assert.equal(value, 17)',
+    '+  assert.equal(measured.value, 17)',
+  ])))
+  assert.deepEqual(found, [])
+})
