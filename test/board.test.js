@@ -367,3 +367,47 @@ test('auto-assigned verifiers carry a readable display name and keep it through 
     plain.append(plan(plain.board, { workers: [{ name: 'no-check', brief: 'Nothing to run' }] }))
     assert.doesNotMatch(byName(plain.board, 'verifier').brief, /Run exactly these declared acceptance commands/)
   })
+
+// 0.9.17：`verify: 'self'` 是「省掉一个 agent」的显式开关，但 0.9.15 交付时它一条测试都没有——
+// 只有默认路径被覆盖，等于这个开关从没真跑过。这里补上端到端：不建验收员、reviewer 指向协调者、
+// 协调者能以验收者身份签收、完成门禁仍然要求签收。
+test('verify: self 不建独立验收员，由协调者代验并签收', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(2), verify: 'self' }))
+  assert.equal(j.board.members.filter(m => m.role === 'verifier').length, 0, '小队伍不另派验收员')
+  const worker = () => byName(j.board, 'fix-1')
+  assert.equal(worker().reviewer, 'coordinator', 'reviewer 指向协调者')
+  const coordinator = byName(j.board, 'coordinator')
+  // 两个 worker 都要走完「报告 → 协调者签收」，完成门禁才不会因为漏签而拒绝
+  for (const name of ['fix-1', 'fix-2']) {
+    const member = () => byName(j.board, name)
+    j.append({ update: [{ id: member().id, cursor: member().briefNo }] })
+    j.append(report(j.board, member(), 'implementation', member().briefNo))
+    j.append(review(j.board, coordinator,
+      { worker: name, report: member().report, verdict: 'pass', evidence: 'Ran the seam check.' }))
+    assert.equal(member().verdict, 'pass')
+  }
+  assert.equal(finish(j.board, 'Signed by the coordinator.').phase, 'complete')
+})
+
+test('verify: self 时协调者不能替「另有验收员」的成员代签', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(1) }))
+  const worker = () => byName(j.board, 'fix-1')
+  const coordinator = byName(j.board, 'coordinator')
+  assert.ok(byName(j.board, 'verifier'), '默认仍派独立验收员')
+  j.append({ update: [{ id: worker().id, cursor: worker().briefNo }] })
+  j.append(report(j.board, worker(), 'implementation', worker().briefNo))
+  assert.throws(() => review(j.board, coordinator,
+    { worker: worker().name, report: worker().report, verdict: 'pass', evidence: 'x' }), /assigned verifier/)
+})
+
+test('verify: auto 目前等同 separate——按人数自动分级还没开启，别以为它已经生效', () => {
+  for (const count of [1, 2, 3]) {
+    const j = journal()
+    j.append(plan(j.board, { workers: workers(count), verify: 'auto' }))
+    assert.equal(j.board.members.filter(m => m.role === 'verifier').length, Math.ceil(count / 4),
+      `${count} 个 worker 仍按每四人一个验收员派`)
+  }
+  assert.throws(() => plan(journal().board, { workers: workers(1), verify: 'bogus' }), /verify must be auto, self or separate/)
+})
