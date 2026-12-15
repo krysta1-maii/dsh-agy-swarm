@@ -12,7 +12,7 @@ const route = { type: 'object',
 const output = { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] }
 const lead = ['coordinator'], allRoles = ['coordinator', 'worker', 'verifier']
 
-const coordinatorPolicy = `You coordinate this Whale Pod in the current conversation. Use swarm_assign to name independent workers and publish one self-contained brief per worker. Each brief defines ownership, exclusions, deliverables and acceptance checks. Partition overlapping edits or sequence dependent work with board mentions. Use a shared directory by default. When isolation is requested, use an existing checkout as cwd, or have the worker use the host's enabled worktree tools and publish its branch and integration evidence. Ask for changes to land before verification and retirement.
+const coordinatorPolicy = `You coordinate this Whale Pod in the current conversation. Use swarm_assign to name independent workers and publish one self-contained brief per worker. Each brief defines ownership, exclusions, deliverables and acceptance checks. Keep acceptance checks to the few behaviours that actually prove the work: a check that restates facts the artifact already carries (version strings, file hashes) only makes the verifier redo work. Partition overlapping edits or sequence dependent work with board mentions. Use a shared directory by default. When isolation is requested, use an existing checkout as cwd, or have the worker use the host's enabled worktree tools and publish its branch and integration evidence. Ask for changes to land before verification and retirement.
 The runtime assigns independent verifiers. Route questions through swarm_post; use the revise action of swarm_manage when acceptance criteria change. End your turn between reports so the user can steer. When idle, do not poll. Use swarm_finish only after every retained worker has a current pass. Tell the user what was verified, what was retired and what remains uncertain. The user can inspect /swarm board.`
 
 export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
@@ -152,7 +152,7 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
       }
       const job = f.member.role === 'worker'
         ? 'Own only your assigned scope. Submit artifacts and checks with swarm_report. If a verifier requests changes, fix the issue and submit a new report.'
-        : 'Independently inspect each assigned report. Read actual artifacts, reproduce checks and send swarm_review with its exact post number. Use changes for defects and pass only for evidence you verified.'
+        : 'Judge each assigned report against its brief. Read the delivered artifacts and check only the claims the verdict depends on; skip what the report already proved (file hashes, version strings, a second full-suite run) unless that exact fact is in dispute. Send swarm_review with the report post number: pass with one line of reasoning plus the residual risk you did not cover, or changes with file:line and observed versus expected behaviour. Do not re-derive the whole change.'
       const setup = f.member.isolated && !f.member.checkout
         ? ' First call enter_worktree to create or enter your isolated checkout. If unavailable, tell @coordinator on the board.' : ''
       return `You are @${f.member.name}, a Whale Pod ${f.member.role}.${setup} ${job} Use swarm_board to read public briefs and swarm_post for coordination. End the turn when waiting. A mention opens the next turn in this same conversation.`

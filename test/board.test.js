@@ -306,8 +306,22 @@ test('auto-assigned verifiers carry a readable display name and keep it through 
 
   j.append({ update: [{ id: verifier.id, state: 'killed' }] })
   const handoff = retire(j.board, verifier)
-  j.append(handoff)
-  const nextReviewer = handoff.posts.find(post => post.fact?.type === 'retire').fact.nextReviewer
-  const replacement = byName(j.board, nextReviewer)
-  assert.equal(replacement.displayName, '验收 · 文档发布', '替补验收者沿用原显示名')
-})
+    j.append(handoff)
+    const nextReviewer = handoff.posts.find(post => post.fact?.type === 'retire').fact.nextReviewer
+    const replacement = byName(j.board, nextReviewer)
+    assert.equal(replacement.displayName, '验收 · 文档发布', '替补验收者沿用原显示名')
+  })
+
+  // 0.9.10：验收者的价值是「独立判断」而不是「独立重做」。旧文案要求 exercise the stated
+  // acceptance criteria，结果验收反复重算哈希/版本、重跑整轮测试，线性烧 token 却几乎不提高
+  // 置信度，还会去核根本不存在的范围。brief 必须明确收窄到「结论所依赖的主张」。
+  test('验收 brief 要求只核结论所依赖的主张，不复算已确立的事实', () => {
+    const j = journal()
+    j.append(plan(j.board, { workers: workers(1) }))
+    const brief = byName(j.board, 'verifier').brief
+    assert.match(brief, /not by redoing the work/, 'verification is judgement, not a replay')
+    assert.match(brief, /only what the report leaves unproven or what the verdict actually turns on/)
+    assert.match(brief, /Skip facts[\s\S]*file hashes[\s\S]*full-suite run/, 'established facts are skipped by default')
+    assert.match(brief, /residual risk you did[\s\S]*not cover/, 'a pass must name the risk it did not cover')
+    assert.doesNotMatch(brief, /exercise the stated acceptance criteria/, 'the old replay-everything wording must not come back')
+  })

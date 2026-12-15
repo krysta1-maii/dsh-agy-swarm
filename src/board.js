@@ -193,8 +193,15 @@ export function plan(board, args, defaultRoute, defaultOrigin = 'inherited') {
       ...((args.verifier_route || defaultRoute) ? { route: args.verifier_route ?? defaultRoute,
         routeOrigin: args.verifier_route ? 'explicit' : defaultOrigin } : {}),
     }
+    // 验收的价值在于「独立判断」，不在于「独立重做」。旧文案要求 exercise the stated acceptance
+    // criteria，结果验收者把作者已经给出证据的环境事实（哈希、版本、安装路径）和整轮测试重演一遍，
+    // 线性烧 token 却几乎不提高置信度。现在明确收窄：只核「结论所依赖的那些主张」。
     const check = member(reviewer, 'verifier',
-      `Independently verify ${targets}. Inspect actual artifacts and exercise the stated acceptance criteria. Send a separate verdict with evidence for each current report. Report defects to its author.`,
+      `Verify ${targets} against the acceptance criteria in each brief, not by redoing the work. Read the delivered `
+      + `artifacts and recompute only what the report leaves unproven or what the verdict actually turns on. Skip facts `
+      + `the report already established and nobody disputes (version strings, file hashes, install paths, a second `
+      + `full-suite run). Send one swarm_review per report: pass with a one-line reason plus the residual risk you did `
+      + `not cover, or changes with file:line, observed behaviour and expected behaviour.`,
       verifierFields)
     add.push(check)
     posts.push({ ...note(LEAD, [reviewer], 'brief', check.brief),

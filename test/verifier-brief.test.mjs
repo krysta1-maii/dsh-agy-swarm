@@ -1,0 +1,182 @@
+// 0.9.10 独立回归：验收者只判断「结论所依赖的主张」，不复算已确立的事实。
+// 与 @developer-2 在 test/board.test.js 的单点断言互补：这里同时覆盖
+// ① plan() 生成的验收简报（单/多验收者、目标隔离、替补路径），
+// ② 实际下发给验收者子会话的角色系统提示（tools.js 的 systemPrompt.section），
+// ③ 工作者的简报与提示未被误改，④ src/ 内不得残留旧的「重做一遍」文案。
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFile, readdir } from 'node:fs/promises'
+import { EVENT, boardText, byName, openBoard, plan, projection, retire } from '../src/board.js'
+import { registerSwarmTools } from '../src/tools.js'
+
+const root = { id: 'root-a', model: { current: () => ({ provider: 'test', model: 'base' }) } }
+
+function journal() {
+  let seq = 0
+  let state = projection.init({ id: root.id }, 0)
+  const board = openBoard(root, 'Verifier brevity')
+  const history = []
+  function append(delta) {
+    const event = { seq: seq++, type: EVENT, ignorable: true, data: {
+      version: 1, rootId: root.id, boardId: board.id, ...delta } }
+    history.push(event)
+    state = projection.apply(state, event)
+    return state.board
+  }
+  append({ open: board })
+  return { get board() { return state.board }, append, history }
+}
+const workers = n => Array.from({ length: n }, (_, i) =>
+  ({ name: 'fix-' + (i + 1), brief: 'Check package ' + i, group: 'fixes' }))
+
+// 新文案的核心承诺。用语义正则而不是整句复制，避免把断言变成文案快照。
+const judgement = /not by redoing the work/i
+const scope = /only what the report leaves unproven or what the verdict actually turns on/i
+const skipFacts = /Skip facts[\s\S]*version strings[\s\S]*file hashes[\s\S]*install paths[\s\S]*full-suite run/i
+const perReport = /one swarm_review per report/i
+const passShape = /pass with a one-line reason plus the residual risk you did not cover/i
+const changesShape = /changes with file:line, observed behaviour and expected behaviour/i
+const oldBrief = /exercise the stated acceptance criteria/i
+const oldPrompt = /Independently inspect each assigned report|reproduce checks/i
+
+function assertBrevity(text, label) {
+  assert.match(text, judgement, label + ': 验收是判断而不是重做')
+  assert.match(text, scope, label + ': 只核结论所依赖的主张')
+  assert.match(text, skipFacts, label + ': 已确立的版本/哈希/安装路径/整轮测试默认跳过')
+  assert.match(text, perReport, label + ': 每份报告一次验收')
+  assert.match(text, passShape, label + ': pass 必须给一行理由和未覆盖风险')
+  assert.match(text, changesShape, label + ': changes 必须给 file:line 与实测/预期')
+  assert.doesNotMatch(text, oldBrief, label + ': 旧的 exercise the stated acceptance criteria 不得回流')
+}
+
+test('plan(): the auto-assigned verifier brief narrows verification to judgement, not replay', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(1) }))
+  const brief = byName(j.board, 'verifier').brief
+  assertBrevity(brief, 'verifier brief')
+  assert.match(brief, /@fix-1/, 'brief 仍点名它负责的执行者')
+  assert.match(brief, /Verify @fix-1 against the acceptance criteria in each brief/, '仍然要求对照简报验收')
+  // 简化不等于放水：仍然必须读产物、必须给结论。
+  assert.match(brief, /Read the delivered artifacts/, '仍然要读交付产物')
+})
+
+test('plan(): every verifier in a multi-verifier batch gets the narrowed brief and only its own targets', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(5) }))
+  const v1 = byName(j.board, 'verifier')
+  const v2 = byName(j.board, 'verifier-2')
+  assertBrevity(v1.brief, 'verifier brief')
+  assertBrevity(v2.brief, 'verifier-2 brief')
+  // 5 个执行者按 4 人一组均分：v1 拿 fix-1..3，v2 拿 fix-4..5（与既有分组算法一致）。
+  for (const n of ['fix-1', 'fix-2', 'fix-3']) assert.match(v1.brief, new RegExp('@' + n + '(?!\\d)'))
+  for (const n of ['fix-4', 'fix-5']) assert.match(v2.brief, new RegExp('@' + n + '(?!\\d)'))
+  assert.doesNotMatch(v1.brief, /@fix-4/, 'v1 不得认领 v2 的目标')
+  assert.doesNotMatch(v2.brief, /@fix-1/, 'v2 不得认领 v1 的目标')
+  assert.equal(v1.brief.split('@fix-2').length - 1, 1, '每个目标只点名一次')
+  assert.equal(v2.brief.split('@fix-5').length - 1, 1, '每个目标只点名一次')
+})
+
+test('plan(): publishing the brief keeps the new wording readable on the public board', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(1) }))
+  const text = boardText(j.board, {})
+  assert.match(text, /not by redoing the work/, '板上同步可见收窄后的验收要求')
+})
+
+test('plan(): worker briefs and reviewer wiring are untouched by the verifier wording change', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(2) }))
+  for (const spec of [{ name: 'fix-1', brief: 'Check package 0' }, { name: 'fix-2', brief: 'Check package 1' }]) {
+    const w = byName(j.board, spec.name)
+    assert.equal(w.brief, spec.brief, 'worker brief 必须原样保留')
+    assert.doesNotMatch(w.brief, /swarm_review|redoing the work/, 'worker brief 不得混入验收者指令')
+    assert.equal(w.reviewer, 'verifier')
+  }
+  const briefs = j.board.posts.filter(p => p.kind === 'brief')
+  assert.equal(briefs.length, 3, '2 条 worker brief + 1 条 verifier brief')
+  assert.ok(briefs.some(p => p.fact?.brief?.includes('not by redoing the work')), 'brief 事实里保存收窄后的原文')
+})
+
+test('retire(): a replacement verifier keeps the public handoff brief; narrowing survives via the role prompt', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(1) }))
+  const verifier = byName(j.board, 'verifier')
+  j.append({ update: [{ id: verifier.id, state: 'killed' }] })
+  const handoff = retire(j.board, verifier)
+  j.append(handoff)
+  const replacement = byName(j.board, handoff.posts.find(p => p.fact?.type === 'retire').fact.nextReviewer)
+  // 观察到的现状：替补简报只说接管范围，收窄来自角色系统提示（下一条用例锁住）。
+  assert.equal(replacement.brief, 'Take over independent verification for @fix-1.')
+  assert.doesNotMatch(replacement.brief, oldBrief, '替补简报不得把旧的完整重做要求带回来')
+})
+
+// ---- 角色系统提示：实际下发给子会话的文本 ----
+
+function promptHarness() {
+  const rootAgent = { id: 'root', session: { header: {} }, model: { current: () => undefined } }
+  const workerAgent = { id: 'worker', session: { header: { origin: 'subagent' } } }
+  const verifierAgent = { id: 'verifier', session: { header: { origin: 'subagent' } } }
+  const monitorAgent = { id: 'monitor', session: { header: { origin: 'subagent' } } }
+  const agents = new Map([[rootAgent.id, rootAgent], [workerAgent.id, workerAgent],
+    [verifierAgent.id, verifierAgent], [monitorAgent.id, monitorAgent]])
+  const board = { id: 'round', phase: 'active', title: 'Test', objective: 'Test', posts: [], members: [
+    { id: rootAgent.id, name: 'coordinator', role: 'coordinator', state: 'waiting' },
+    { id: workerAgent.id, name: 'fix-1', role: 'worker', state: 'waiting', reviewer: 'verifier' },
+    { id: verifierAgent.id, name: 'verifier', role: 'verifier', state: 'waiting' },
+    { id: monitorAgent.id, name: 'monitor', role: 'monitor', state: 'waiting' },
+  ] }
+  let section
+  const located = agent => agents.get(agent.id) ? { root: rootAgent, board,
+    member: board.members.find(m => m.id === agent.id) } : undefined
+  const ctx = { agents,
+    tools: { guard() {}, get() {}, register() {} },
+    systemPrompt: { section(contribution) { section = contribution }, getSectionOrder() { return 10 } } }
+  const rt = { locate: located, roundNote: () => '', current: (_, id) => id === board.id ? board : undefined,
+    require() {}, validateRoute() {}, resolveDefaultRoute() { return { origin: 'inherited' } },
+    validateAssignments() {}, publish() {} }
+  registerSwarmTools(ctx, rt, { mode: { enabled: () => true } })
+  return { prompt: agent => section.text({ agent }), rootAgent, workerAgent, verifierAgent, monitorAgent }
+}
+
+test('role prompt: verifier is told to skip already-proven facts and not re-derive the change', () => {
+  const f = promptHarness()
+  const prompt = f.prompt(f.verifierAgent)
+  assert.match(prompt, /You are @verifier, a Whale Pod verifier/, '角色身份不变')
+  assert.match(prompt, /Do not re-derive the whole change|not by redoing the work/i, '角色提示同样要求判断而非重做')
+  assert.match(prompt, /skip what the report already proved/i)
+  assert.match(prompt, /file hashes/i)
+  assert.match(prompt, /full-suite run/i)
+  assert.match(prompt, /Do not re-derive the whole change/i)
+  assert.match(prompt, /Send swarm_review with the report post number/i, '仍必须按报告号落一次验收')
+  assert.match(prompt, /pass with one line of reasoning plus the residual risk you did not cover/i)
+  assert.match(prompt, /changes with file:line and observed versus expected behaviour/i)
+  assert.match(prompt, /Use swarm_board to read public briefs and swarm_post for coordination/, '协作入口不变')
+  assert.doesNotMatch(prompt, oldPrompt, '旧的「独立复跑/复现检查」文案不得回流')
+})
+
+test('role prompt: worker and coordinator prompts are not rewritten by the verifier change', () => {
+  const f = promptHarness()
+  const worker = f.prompt(f.workerAgent)
+  assert.match(worker, /Own only your assigned scope/, 'worker 职责不变')
+  assert.doesNotMatch(worker, /skip what the report already proved|Judge each assigned report/i,
+    'worker 不应收到验收者指令')
+  const coordinator = f.prompt(f.rootAgent)
+  assert.match(coordinator, /The runtime assigns independent verifiers/, '协调者策略不变')
+  assert.match(coordinator, /Use swarm_finish only after every retained worker has a current pass/, '完成门禁不变')
+  assert.doesNotMatch(coordinator, /Judge each assigned report/i, '协调者不承担逐份验收')
+})
+
+test('source scan: no stale replay-everything wording survives anywhere under src/', async () => {
+  const dir = new URL('../src/', import.meta.url)
+  const files = (await readdir(dir)).filter(name => name.endsWith('.js'))
+  assert.ok(files.length >= 10, '扫描到 src 下的源文件')
+  const stale = []
+  for (const name of files) {
+    const text = await readFile(new URL(name, dir), 'utf8')
+    for (const marker of ['exercise the stated acceptance criteria',
+      'Independently inspect each assigned report', 'reproduce checks']) {
+      if (text.includes(marker)) stale.push(name + ': ' + marker)
+    }
+  }
+  assert.deepEqual(stale, [], '旧文案只允许存在于回归断言的否定匹配中')
+})

@@ -2,6 +2,15 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.10 · 2026-12-15 · 正式版
+
+- **验收收窄：只核「结论所依赖的主张」，不再把整件事重做一遍。** 用户反馈验收反复去验不存在的问题——比如把作者已经给出证据的版本号、文件哈希、安装路径再算一遍，或者为确认一个数字重跑整轮测试；线性烧时间和 token，却几乎不提高置信度。
+- 根因是验收者 brief 的原文：`Independently verify … exercise the stated acceptance criteria`。`exercise` 这个词把「判断」变成了「重演」，于是验收者照着作者的路径再走一遍，还会顺着自己的猜测扩到 brief 之外的范围。现在 brief 明确写死边界：读交付物、**只复算报告未证明或结论真正依赖的部分**、默认跳过已确立且无争议的事实（版本串 / 文件哈希 / 安装路径 / 第二次全量测试）；一次 verdict 一条消息，`pass` 必须附「未覆盖的残余风险」，`changes` 必须给 `file:line` + 观察到的行为 + 期望行为。
+- 同步收窄了验收者角色提示（`agy-swarm:role`）：从「inspect … reproduce checks」改成「判断，而不是重演」。另外给协调者加了一句：写验收标准时只写真正能证明工作的那几个行为，**把产物自带的事实（版本、哈希）写成验收项，等于命令验收者去重做**。
+- **顺手治了源头：团队模板里的三个默认简报同样是「全量审计」口吻。** `src/options.js` 里 tester / reviewer / security 的默认 brief 原本是「覆盖正常、边界和失败路径」「检查需求覆盖、兼容性、安全与测试证据」「检查输入边界、鉴权、数据暴露」，用模板建队时它们直接变成 worker/tester 的 brief，验收自然照着做全套。现在改成：tester 只跑本次改动的最小必要用例且不重跑已通过的全量套件；reviewer 只评审改动、只报可定位可复现的缺陷（`file:line` + 观察行为）、建议标非阻塞、不复核无关哈希与版本；security 只审改动触及的面、沿用已有结论、非本次引入的问题单独标注不作阻塞。developer 的默认简报也从「运行相关检查」收紧到「只运行本次改动相关的检查」。
+- 验证：`npm run check` exit 0；`npm run release:check` PASS（0.9.10 与 lockfile 同步）；默认套件 **342 项 313 通过 / 0 失败 / 29 跳过**；新增回归锁住新 brief 的六个特征（judgement 而非 replay、只核 verdict 依赖的主张、默认跳过已确立事实、每份报告一次验收、`pass` 必须给一行理由 + 未覆盖风险、`changes` 必须给 `file:line` 与实测/预期），并做了一次 `src/` 全量源码扫描，断言旧文案（`exercise the stated acceptance criteria` / `Independently inspect each assigned report` / `reproduce checks`）不得回流；同时断言 worker 简报、协调者策略、完成门禁没有被这次改动带偏。
+- 说明：这是**提示词层面的收窄**，不是硬性拦截——验收者真的想复算哈希也不会被拒绝。要硬拦截就得加「验收者不得执行 X」的白名单，那属于另一件事，本版没做。
+
 ## 0.9.9 · 2026-12-15 · 正式版
 
 - **会话面板里的整块鲸群讨论板收成一行状态条。** 用户反馈主会话右侧「会话面板」里再显示一遍鲸群没有必要。查下来比"多余"更糟：那个位置（`conversation.session.panel.section`）和子代理头部 footer（`conversation.session.header.actions.subagent.footer`）挂的都是 `LivePanel → BoardPanel → LegacyBoard`，也就是 **0.5.0 之前那套旧界面**——三页签（讨论板/成员/关系图）+ 成员筛选 + 完整消息流 + 回放，被原样塞进只有几百像素高的 section 里，和「鲸群」视图、右栏标签是三份不同的实现。
