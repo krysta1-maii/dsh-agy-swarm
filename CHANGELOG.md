@@ -2,6 +2,21 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.28 · 2026-12-16 · 正式版
+
+- **「commit 存在但没合并」从软信号改成硬拒绝。** 0.9.27 只校验了 commit 存在，`is-ancestor` 的结果只记成 `commitOnHead: false`——一个没人会读的布尔。审计者指出：那等于「拿别的分支的 / 拿还没合并的」照样能过，0.9.27 的承诺是空的。现在 `exists 但不在 HEAD 祖先链上` 直接抛错：
+
+  ```
+  The seam commit <sha> exists in <repo> but is not on the line HEAD is on.
+  Either merge it first, or point seam_repo at the checkout whose HEAD is the merged line.
+  ```
+
+  三种状态因此明确分开：**不存在**（`cat-file` 128）、**存在但没合并**（`is-ancestor` 1）、**在合并线上**（都通过）。
+- **seam 校验抽成 `src/seam.js`。** 之前它埋在 `tools.js` 里，单测够不着，只能靠真机跑一轮才知道对不对。现在 `verifySeamCommit(seam, repo)` / `resolveSeamRepo(members, explicit)` 可独立测试。
+- **补上「工具胶水」的覆盖缺口——这条是本轮最有价值的产出。** 评审在发版前抓到一次在途断裂：`tools.js` 的调用点没跟上 `seam.js` 的新签名，多 worker 轮次的收队全断，**而全量套件依然全绿**。原因：所有用例都直接调 `board.js` 的纯函数 `finish()`，**从来没有人走「工具参数 → seam 校验 → finish」这段胶水**。新增 `test/finish-tool.test.mjs`：真板（两个 worker 都签收）+ 真 git 仓库，从 `swarm_finish` 的 execute 入口驱动四条路径（无凭据拒 / 旁支 commit 拒 / 伪造 sha 拒 / 真 HEAD commit 放行且落 `commitVerified: true`）。
+- 验证：`npm test` **409 项 380 通过 / 0 失败 / 29 跳过**；新增 18 条回归（`test/seam.test.mjs` 6 条锁模块语义、`test/finish-tool.test.mjs` 1 条锁工具路径、`test/seam-gate.test.mjs` 12 条由成员贡献、用真实 git 驱动三态）。全部用 `git init` 造场景，不手写 diff 形状。
+- 已知边界：`is-ancestor` 判的是相对**被比对仓库的当前 HEAD**。若在另一个 checkout 里合并，必须用 `seam_repo` 指对，否则会被判成「没合并」——这是刻意 fail-closed。
+
 ## 0.9.27 · 2026-12-16 · 正式版
 
 - **凭据里的 merge commit 不再只靠声明。** 0.9.26 的 `finish()` 已经强制要 `seam_commit`，但那个 sha 是协调者自己写的——编一个不存在的、拿别的分支的、拿还没合并的，都能过。现在收队前用**本地 git** 做两层零成本校验：① `git cat-file -e <sha>^{commit}` 确认这个 commit 在仓库里真的存在；② `git merge-base --is-ancestor <sha> HEAD` 确认它真的合进主线了。

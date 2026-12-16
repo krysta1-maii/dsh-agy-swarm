@@ -1,0 +1,45 @@
+// 合并线冒烟凭据的校验。
+//
+// 0.9.26 把「收队必须给 merge commit」做成硬门禁，但那个 sha 是协调者自己写的：
+// 编一个不存在的、拿别的分支的、拿还没合并的，都能过。这里用**本地 git** 做两层校验：
+//   ① cat-file -e       这个 commit 在仓库里真的存在
+//   ② merge-base --is-ancestor   它真的在你要收队的那条线的历史里
+//
+// 刻意不做：不重放那条命令、不 clone。跑任意命令的成本和风险不可控（可能拉起浏览器、
+// 跑全量套件），而「随手写个 sha」才是最常见的敷衍——两件事的性价比差一个数量级。
+import { spawnSync } from 'node:child_process'
+
+const gitOk = (repo, args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).status === 0
+
+/** 找到凭据该拿去哪个仓库比对：显式指定的优先，其次成员 worktree 的仓根，最后成员 cwd。 */
+export function resolveSeamRepo(members, explicit) {
+  if (explicit) return explicit
+  const roots = (members ?? []).map(member => member.checkout?.repositoryRoot).filter(Boolean)
+  if (roots.length) return roots[0]
+  for (const cwd of (members ?? []).map(member => member.cwd).filter(Boolean)) {
+    if (gitOk(cwd, ['rev-parse', '--show-toplevel'])) return cwd
+  }
+  return null
+}
+
+/**
+ * 校验合并线凭据。
+ * @param {{commit?: string, repo?: string}} seam
+ * @param {string|null} repo 比对用的仓库（由 resolveSeamRepo 决定）
+ * @returns 带上 repo / commitVerified / commitOnHead 的结果
+ */
+export function verifySeamCommit(seam, repo) {
+  if (!seam?.commit) return seam
+  // 推断不出仓库时不能假装验过：记 false 让它在板史里可见。
+  if (!repo) return { ...seam, commitVerified: false }
+  if (!gitOk(repo, ['cat-file', '-e', `${seam.commit}^{commit}`])) {
+    throw new Error(`The seam commit ${seam.commit} does not exist in ${repo}. `
+      + 'Do not report a commit you cannot show — pass seam_repo if the round happened in another repository.')
+  }
+  if (!gitOk(repo, ['merge-base', '--is-ancestor', seam.commit, 'HEAD'])) {
+    // 存在但不在 HEAD 历史里：要么没合并，要么拿错了仓库。两种都不能算「跑在合并线上」。
+    throw new Error(`The seam commit ${seam.commit} exists in ${repo} but is not on the line HEAD is on. `
+      + 'Either merge it first, or point seam_repo at the checkout whose HEAD is the merged line.')
+  }
+  return { ...seam, repo, commitVerified: true, commitOnHead: true }
+}
