@@ -31,7 +31,7 @@ vm.runInContext(`${source.slice(start + startMarker.length, end)}\nglobalThis.pu
   scrollTimelineToLatest, timelineFollowsLatest, timelineOuterScroller, timelineScroller, timelineScrollTarget,
   hexRadii, buildHoneycomb, buildMentionEdges, hexAvatarLayout,
   memberLabel, memberIdentity, memberTitle, collectDisplayNames, fillDisplayNames, withWorkerRole, objectiveTailOf,
-  worklineFor, worklineTitleLines, boardStats, timelineTreeFacts,
+  worklineFor, worklineTitleLines, boardStats, timelineTreeFacts, runningDockState, readSessionProjection,
   pendingForMember, memberBlockInfo, currentRecovery, recoveryTicket, indexHistory, currentPass, deliveryFacts, deliveryChain, deliverySummary, handoffItems,
 }`, context, { filename: 'client-pure.js' })
 const pure = context.pureApi
@@ -805,7 +805,7 @@ test('module registers settings, session conversation tab and legacy slots witho
   assert.equal(dictionaries.length, 1)
   assert.equal(dictionaries[0][0], NS)
   // 这个 ctx 没有右侧栏服务：按产品决定，整组「类型 + 正文 + 行/菜单入口」都不装。
-  assert.equal(registrations.length, 7)
+  assert.equal(registrations.length, 8)
   const bySlot = new Map()
   for (const item of registrations) {
     const entries = bySlot.get(item.injected) ?? []
@@ -841,6 +841,11 @@ test('module registers settings, session conversation tab and legacy slots witho
   assert.equal(modeSlot.order, 10)
   assert.equal(typeof modeSlot.inject, 'function')
   assert.deepEqual(Object.keys(modeSlot.inject('session-1')), ['setAutoMode'])
+  const dockSlot = only('conversation.input.dock')
+  assert.equal(dockSlot.id, 'agy-swarm-running-dock')
+  assert.equal(dockSlot.locale, NS)
+  assert.equal(dockSlot.order, 20)
+  assert.deepEqual(Object.keys(dockSlot.inject()), ['openWhale', 'resolveSessionId', 'getSessions'])
   assert.ok(registrations.every(item => typeof item.registration.component === 'function'))
 })
 
@@ -1026,8 +1031,8 @@ test('session-row entries work with the real Host owner props and never rely on 
   assert.equal(dismissed, 1)
   assert.equal(harness.values.get('agy-swarm:tab:session-A'), 'messages')
   assert.deepEqual(harness.calls.at(-1), ['openTab', 'agy-swarm'])
-  // 服务齐备时入口按原样注册：id/order/locale 不变，且总注册数与 0.7.11 的 12 条一致。
-  assert.equal(harness.registrations.length, 12)
+  // 服务齐备时入口按原样注册：id/order/locale 不变，加上 conversation.input.dock 共 13 条。
+  assert.equal(harness.registrations.length, 13)
   for (const name of ['sidebar.workspaces.session.row.action', 'sidebar.workspaces.session.menu.item']) {
     const entries = harness.registrations.filter(item => item.name === name)
     assert.deepEqual(entries.map(item => item.descriptor.id), ['agy-swarm-overview', 'agy-swarm-messages'])
@@ -1143,8 +1148,8 @@ test('without the right-sidebar services the whole right-sidebar group stays unr
     // 主区视图与设置页照常注册：只有右侧栏那一组缺席。
     assert.ok(harness.registrations.some(item => item.name === 'conversation.view'), `main view stays: ${label}`)
   }
-  // 两个服务都缺时：只剩 7 条与右侧栏无关的注册。
-  assert.equal(createSidebarHarness({ sidebarRight: false, tabsAvailable: false }).registrations.length, 7)
+  // 两个服务都缺时：只剩 8 条与右侧栏无关的注册（含 conversation.input.dock）。
+  assert.equal(createSidebarHarness({ sidebarRight: false, tabsAvailable: false }).registrations.length, 8)
 })
 
 test('services appearing after apply still install the type, the pane body and both entries exactly once', () => {
@@ -1236,13 +1241,13 @@ test('zh/en dictionaries have parity and cover literal and dynamic UI keys', () 
   }
 })
 
-function createSessionHarness(remote = async () => { throw new Error('unused') }, eventTarget = null, timers = { setTimeout, clearTimeout }, openSession = () => {}, openTimeline = () => {}) {
+function createSessionHarness(remote = async () => { throw new Error('unused') }, eventTarget = null, timers = { setTimeout, clearTimeout }, openSession = () => {}, openTimeline = () => {}, openSubagentTab) {
   const componentStart = source.indexOf('function createComponents(')
   const componentEnd = source.indexOf('\nfunction apply(', componentStart)
   assert.ok(componentStart >= 0 && componentEnd > componentStart)
   const snippet = source.slice(componentStart, componentEnd).replace(
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction, TimelineOverview }',
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, StartBoard, Composer, MemberCard, LegacyBoard, HoneycombNode, DiscussionAvatar, Avatar, Tabs, SidebarAction, SidebarMenuAction, TimelineOverview }',
+    'return { SettingsPage, SessionPage, LivePanel, RunningSubagentsDock, CommandView, ModeRow, SidebarAction, SidebarMenuAction, TimelineOverview }',
+    'return { SettingsPage, SessionPage, LivePanel, RunningSubagentsDock, CommandView, ModeRow, StartBoard, Composer, MemberCard, LegacyBoard, HoneycombNode, DiscussionAvatar, Avatar, Tabs, SidebarAction, SidebarMenuAction, TimelineOverview }',
   )
   let hooks = [], cursor = 0, pendingEffects = []
   const depsChanged = (a, b) => !a || !b || a.length !== b.length || a.some((value, index) => !Object.is(value, b[index]))
@@ -1273,7 +1278,7 @@ function createSessionHarness(remote = async () => { throw new Error('unused') }
     ...(eventTarget && { addEventListener: eventTarget.addEventListener.bind(eventTarget),
       removeEventListener: eventTarget.removeEventListener.bind(eventTarget) }),
     dispatchEvent: event => { events.push(event); return eventTarget?.dispatchEvent(event) } })
-  const components = factory(React, key => key, remote, openSession, openTimeline)
+  const components = factory(React, key => key, remote, openSession, openTimeline, openSubagentTab)
   const render = (component, props, reset = false) => {
     if (reset) { for (const hook of hooks) hook?.cleanup?.(); hooks = [] }
     cursor = 0; pendingEffects = []
@@ -1415,7 +1420,7 @@ test('Timeline absence gets a bounded confirmation frame and then an observable 
 
 test('the production Timeline opener calls the Host sidebar API without inventing a task deep link', () => {
   let client
-  const marker = 'const { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction } = createComponents(React, t, remoteCall, openSession, openTimeline)'
+  const marker = 'const { SettingsPage, SessionPage, LivePanel, RunningSubagentsDock, CommandView, ModeRow, SidebarAction, SidebarMenuAction } = createComponents(React, t, remoteCall, openSession, openTimeline, openSubagentTab)'
   assert.ok(source.includes(marker))
   const instrumented = source.replace(marker, `globalThis.__testOpenTimeline = openTimeline\n  ${marker}`)
   const calls = []
@@ -1741,8 +1746,8 @@ test('structural avatars stay special and route-less members inherit the coordin
   assert.ok(source.includes('const seed = coordinator ? 0 : name'), 'Avatar must pass the raw name so model mapping runs')
   assert.ok(source.includes('h(Avatar, { name: role?.label || worker.name, role: \`worker\`, small: true, model: worker.model })'),
     'settings worker rows preview the avatar of the selected model')
-  assert.equal((source.match(/\.\.\.avatarModelProps\(/g) || []).length, 2,
-    'graph nodes and worklines must share the effective model resolver')
+  assert.equal((source.match(/\.\.\.avatarModelProps\(/g) || []).length, 3,
+    'graph nodes, discussion avatars and running dock must share the effective model resolver')
   assert.equal((source.match(/\.\.\.modelProps \}/g) || []).length, 2,
     'both discussion branches must pass the resolved model and inheritance marker')
 
@@ -1922,8 +1927,8 @@ function createSettingsHarness(remoteCall) {
   const componentStart = source.indexOf('function createComponents(')
   const componentEnd = source.indexOf('\nfunction apply(', componentStart)
   const snippet = source.slice(componentStart, componentEnd).replace(
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, SidebarAction, SidebarMenuAction, TimelineOverview }',
-    'return { SettingsPage, SessionPage, LivePanel, CommandView, ModeRow, TaskTypePicker, TemplatePicker, Field, RouteSelect }',
+    'return { SettingsPage, SessionPage, LivePanel, RunningSubagentsDock, CommandView, ModeRow, SidebarAction, SidebarMenuAction, TimelineOverview }',
+    'return { SettingsPage, SessionPage, LivePanel, RunningSubagentsDock, CommandView, ModeRow, TaskTypePicker, TemplatePicker, Field, RouteSelect }',
   )
   let hooks = [], cursor = 0, pendingEffects = [], tree, language = 'zh'
   const depsChanged = (a, b) => !a || !b || a.length !== b.length || a.some((value, index) => !Object.is(value, b[index]))
