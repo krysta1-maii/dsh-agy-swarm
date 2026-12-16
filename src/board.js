@@ -20,7 +20,12 @@ const factSchema = z.discriminatedUnion('type', [
       briefNo: postNo, reportNo: postNo, verdict: decision, evidence: z.string(),
       // 旧板的 review 没有这一栏（可选），但新签收必须有；门禁在 finish() 里拦。
       residualRisk: z.string().optional() }),
-  z.object({ type: z.literal('retire'), memberId: z.string(), workers: z.array(z.string()), nextReviewer: nameSchema.optional() }),
+  z.object({ type: z.literal('retire'), memberId: z.string(), workers: z.array(z.string()), nextReviewer: nameSchema.optional(),
+    // 被显式作废的悬空报告编号：退员时若还有未签收的报告，要么先签，要么显式作废并记在这里。
+    voidedReport: postNo.optional() }),
+  // 收队记录：合并线冒烟的凭据（或显式的「不适用」理由）。
+  z.object({ type: z.literal('finish'), commit: z.string().optional(), command: z.string().optional(),
+    output: z.string().optional(), selfVerified: z.boolean().optional(), skipReason: z.string().optional() }),
 ])
 const memberSchema = z.object({
   id: z.string(), name: nameSchema, role: z.enum(['coordinator', 'worker', 'verifier', 'monitor']),
@@ -374,9 +379,17 @@ export function revise(board, from, worker, brief, expectedBriefNo, patch = {}) 
   return { update: [update], posts }
 }
 
-export function retire(board, m) {
+export function retire(board, m, options = {}) {
   if (!['worker', 'verifier'].includes(m.role) || m.state === 'killed') throw new Error('Select a current worker or verifier.')
+  // 退员会把成员置 killed，而 review 只认 live 验收者与成员——「先退休后验收」会让最后那份
+  // 报告永久悬空、谁也不能签。这里直接拒绝，除非调用方显式声明作废（作废会记进板史）。
+  const pending = m.role === 'worker' && m.report > 0 && m.verdict === 'pending'
+  if (pending && !options.voidReports) {
+    throw new Error('@' + m.name + ' still has pending report #' + m.report
+      + '. Review it first, or retire with voidReports to void it explicitly.')
+  }
   const fact = { type: 'retire', memberId: m.id, workers: [] }
+  if (pending) fact.voidedReport = m.report
   const delta = { update: [{ id: m.id, state: 'killed' }], posts: [{ ...note(LEAD, [], 'notice', 'Retired @' + m.name), fact }] }
   const workers = board.members.filter(w => w.reviewer === m.name && w.state !== 'killed')
   if (workers.length) {
@@ -470,7 +483,7 @@ export function review(board, verifier, args) {
         briefNo: current.briefNo, reportNo: worker.report, verdict: args.verdict, evidence, residualRisk } }] }
 }
 
-export function finish(board, summary) {
+export function finish(board, summary, seam = null) {
   const workers = board.members.filter(m => m.role === 'worker' && m.state !== 'killed')
   if (!workers.length) throw new Error('Assign workers before finishing.')
   const history = indexHistory(board)
@@ -486,7 +499,28 @@ export function finish(board, summary) {
     throw new Error(`Verification has no recorded residual risk: ${undocumented.map(m => '@' + m.name).join(', ')}. `
       + 'Re-run swarm_review with residualRisk before finishing.')
   }
-  return { phase: 'complete', posts: [note(LEAD, [], 'finish', nonblank(summary, 'summary'))] }
+  // 合并线冒烟的结构门禁：两个及以上 worker 的轮次里，接缝是真实存在的风险，
+  // 「没跑」和「跑了但过了」都必须留下凭据，否则收队被拒——闭锁不能只是措辞。
+  const multi = workers.length >= 2
+  let fact = {}
+  if (seam && typeof seam === 'object') {
+    const skip = String(seam.skipReason ?? '').trim()
+    const commit = String(seam.commit ?? '').trim()
+    if (skip) {
+      if (skip.length < 8) throw new Error('Explain why no cross-module smoke applies, in at least 8 characters.')
+      fact = { skipReason: skip }
+    } else if (commit || seam.command || seam.output) {
+      if (!/^[0-9a-f]{7,40}$/i.test(commit)) throw new Error('The cross-module smoke must name the merge commit it ran on (7-40 hex chars).')
+      fact = { commit, command: nonblank(seam.command, 'seam.command'), output: nonblank(seam.output, 'seam.output'),
+        ...(seam.selfVerified ? { selfVerified: true } : {}) }
+    }
+  }
+  if (multi && !fact.commit && !fact.skipReason) {
+    throw new Error('This round had ' + workers.length + ' workers, so the merged line needs cross-module evidence: '
+      + 'pass the merge commit, the command and its actual output, or a skipReason if no seam applies. '
+      + 'Not running it is not a neutral state.')
+  }
+  return { phase: 'complete', posts: [{ ...note(LEAD, [], 'finish', nonblank(summary, 'summary')), fact: { type: 'finish', ...fact } }] }
 }
 
 export function line(p) {

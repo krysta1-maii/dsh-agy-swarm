@@ -387,7 +387,13 @@ test('verify: self 不建独立验收员，由协调者代验并签收', () => {
       { worker: name, report: member().report, verdict: 'pass', evidence: 'Ran the seam check.', residualRisk: 'Snapshot reuse beyond this check.' }))
     assert.equal(member().verdict, 'pass')
   }
-  assert.equal(finish(j.board, 'Signed by the coordinator.').phase, 'complete')
+  // 0.9.26 起，多 worker 轮次收队必须留下合并线冒烟凭据（或显式不适用理由）
+  assert.throws(() => finish(j.board, 'Signed by the coordinator.'), /cross-module evidence/)
+  const done = finish(j.board, 'Signed by the coordinator.', {
+    commit: 'ab12cd3', command: 'node seam.mjs', output: 'seam: ok', selfVerified: true })
+  assert.equal(done.phase, 'complete')
+  assert.equal(done.posts[0].fact.commit, 'ab12cd3', '凭据落在板史里')
+  assert.equal(done.posts[0].fact.selfVerified, true, 'self 模式只能记 self-verified')
 })
 
 test('verify: self 时协调者不能替「另有验收员」的成员代签', () => {
@@ -494,4 +500,50 @@ test('verify:self 时验收项要单独发给协调者，否则代验的人看�
   separate.append(plan(separate.board, { workers: [{ name: 'fix-1', brief: 'Do it', acceptance }] }))
   assert.equal(separate.board.posts.filter(post => /^Acceptance for @fix-1/.test(post.text)).length, 0)
   assert.match(byName(separate.board, 'verifier').brief, /Run exactly these declared acceptance commands/)
+})
+
+// 0.9.26：两条闭锁从措辞变成结构门禁。
+test('多 worker 轮次收队必须留下合并线冒烟凭据，或显式说明不适用', () => {
+  const setup = n => {
+    const j = journal()
+    j.append(plan(j.board, { workers: workers(n) }))
+    const coordinator = byName(j.board, 'coordinator')
+    const verifier = byName(j.board, 'verifier')
+    for (const w of j.board.members.filter(m => m.role === 'worker')) {
+      j.append({ update: [{ id: w.id, cursor: w.briefNo }] })
+      const member = () => byName(j.board, w.name)
+      j.append(report(j.board, member(), 'done', member().briefNo))
+      j.append(review(j.board, verifier, { worker: w.name, report: member().report, verdict: 'pass',
+        evidence: 'Read the diff.', residualRisk: 'Only this path was checked.' }))
+    }
+    return { j, coordinator }
+  }
+
+  // 两个 worker：没有凭据就拒绝收队
+  const two = setup(2)
+  assert.throws(() => finish(two.j.board, 'done'), /needs cross-module evidence/)
+  // 凭据必须点名 merge commit
+  assert.throws(() => finish(two.j.board, 'done', { command: 'node seam.mjs', output: 'ok' }), /must name the merge commit/)
+  // 显式不适用理由可用，且要够具体
+  assert.throws(() => finish(two.j.board, 'done', { skipReason: 'n/a' }), /at least 8 characters/)
+  const skipped = finish(two.j.board, 'done', { skipReason: 'Two independent samples, no shared module.' })
+  assert.equal(skipped.posts[0].fact.skipReason, 'Two independent samples, no shared module.')
+  const recorded = finish(two.j.board, 'done', { commit: 'ab12cd3', command: 'node seam.mjs', output: 'seam: ok' })
+  assert.equal(recorded.posts[0].fact.commit, 'ab12cd3')
+
+  // 单个 worker：没有接缝风险，不强制
+  const one = setup(1)
+  assert.equal(finish(one.j.board, 'done').phase, 'complete')
+})
+
+test('有未签收报告的 worker 不能被静默退休——否则那份报告永久悬空', () => {
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(1) }))
+  const worker = () => byName(j.board, 'fix-1')
+  j.append({ update: [{ id: worker().id, cursor: worker().briefNo }] })
+  j.append(report(j.board, worker(), 'delivered', worker().briefNo))
+  assert.equal(worker().verdict, 'pending')
+  assert.throws(() => retire(j.board, worker()), /still has pending report/)
+  const delta = retire(j.board, worker(), { voidReports: true })
+  assert.equal(delta.posts[0].fact.voidedReport, worker().report, '显式作废要留痕')
 })

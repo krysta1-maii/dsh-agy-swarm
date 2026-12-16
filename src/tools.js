@@ -129,20 +129,33 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
         command: string('Exact command the verifier can run, including the absolute repo path.', true),
         expect: string('The output or exit condition that proves it.', true),
       } }, description: 'For revise: replace the executable acceptance checks. The verifier is told the previous commands are void. Omit to keep the current checks.' },
+      void_reports: { type: 'boolean',
+        description: 'For remove: retire even though this worker still has an unreviewed report. The report is voided explicitly and recorded on the board — review it first when you can.' },
       route },
     async (args, { root, board }, signal) => {
       if (args.action === 'revise') {
         await rt.publish(root, board.id, revise(board, LEAD, byName(board, args.member), args.brief, undefined,
           { owns: args.owns, acceptance: args.acceptance }))
       }
-      else if (args.action === 'remove') await rt.remove(root, board, args.member)
+      else if (args.action === 'remove') await rt.remove(root, board, args.member, { voidReports: args.void_reports === true })
       else await switchModel(rt, root, board, args.member, args.route, signal, false)
       return 'Updated @' + args.member
     })
 
   register('swarm_finish', 'Close the Whale Pod after independent verification of each current worker report. Then present the result to the user.',
-    lead, { summary: string('Verified outcome and any remaining limitations.', true) }, (args, { root, board }) => {
-      rt.close(root, board, finish(board, args.summary))
+    lead, {
+      summary: string('Verified outcome and any remaining limitations.', true),
+      seam_commit: string('For multi-worker rounds: the merge commit the cross-module smoke ran on (7-40 hex).'),
+      seam_command: string('For multi-worker rounds: the exact smoke command that was run.'),
+      seam_output: string('For multi-worker rounds: its actual output.'),
+      seam_self_verified: { type: 'boolean',
+        description: 'Set when no separate verifier existed and you ran the smoke yourself, so it is recorded as self-verified rather than an independent pass.' },
+      seam_skip_reason: string('Only when no cross-module seam applies at all: why. Recorded on the board.'),
+    }, (args, { root, board }) => {
+      rt.close(root, board, finish(board, args.summary, {
+        commit: args.seam_commit, command: args.seam_command, output: args.seam_output,
+        selfVerified: args.seam_self_verified === true, skipReason: args.seam_skip_reason,
+      }))
       return 'Whale Pod complete. Deliver the verified summary to the user.'
     })
 

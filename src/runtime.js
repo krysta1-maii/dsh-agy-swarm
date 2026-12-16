@@ -660,9 +660,9 @@ export class SwarmRuntime {
     if (isChild(member)) this.ctx.subagents.interrupt(member.id, { kind: 'ancestor', agent: root })
   }
 
-  async remove(root, board, name) {
+  async remove(root, board, name, options = {}) {
     const m = byName(board, name)
-    const delta = retire(board, m)
+    const delta = retire(board, m, options)
     // retire() 让替补验收员继承原验收员的路由。若那条路由刚被黑名单禁用，替补一启动就会暂停，
     // 待审报告仍无签收人，连续退员只会继续复制同一个禁用路由（v0.7.11 评审 P1）。
     // 这时不能“先写新指派再解释”：保留原指派，让用户显式换到允许的模型后再退。
