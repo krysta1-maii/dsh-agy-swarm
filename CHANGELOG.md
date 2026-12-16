@@ -2,6 +2,16 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.31 · 2026-12-16 · 正式版
+
+- **委派是干净上下文，这条纪律写进规则并钉进代码。** 鲸群从第一版起就用 `provider: 'spawn'`，成员**从来没看过协调者的对话**；但这只是「反正一直这么做」，规则里一个字都没有。用户问起才发现：换成 fork 也照样能跑，而没人会察觉。
+- **两个 provider 是两套不同契约**（`app.asar` 里读到的实现）：`SpawnInProcessProvider` 的 `inheritsParentContext = false`——注释原文是 *"a spawned child starts fresh … it never sees the parent conversation"*；`ForkInProcessProvider` 的 `inheritsParentContext = true`。分叉点由 `forkAsOf = currentProvider().inheritsParentContext ? parent.session.seq : void 0` 决定，spawn 拿到 `undefined`。
+- **为什么 fork 在这里是错的选择**：它继承的不只是事实，还有**协调者的结论和错误**。一个 fork 出来的 verifier 读的是我的推理而不是工件，它签的 pass 属于伪独立——今晚四个真问题（全量全绿但工具全断、门禁空转、缺失分支、数字取自旧快照）全是「子代理没有我的前提」才发现的，继承前提的那个不会去质疑。
+- **规则原文**：成员在全新上下文里运行、永远看不到本对话，所以简报必须自包含；需要对话里已知的信息时，**把它摘进简报，而不是 fork 上下文**——你知道自己压掉了什么；**fork 出来的意见永远不能算独立验证**。
+- **结构性回归**：新增 `test/fresh-context.test.mjs`，直接读 `src/runtime.js` 断言 `startActivation` 用的是 `provider: 'spawn'`、全文件不出现 `provider: 'fork'`、且缺 provider 时必须显式失败（`getProvider('spawn')`）——策略管不到代码，这条管得到。
+- **顺带修掉发布闸门的一个结构性脆弱点。** 出闸时浏览器检查红了 29 条，报 `React UMD files were not found`：`findReactUmd` 的搜索路径最后一条是 `N:\pi-tmp\swarm-preview-deps`，而 AGENTS.md 要求「任务收尾把 `N:\pi-tmp` 清掉」——**闸门依赖的目录正好是规则要求清理的临时卷上目录**，清一次就红一次，只能靠重新 `npm install` 糊过去。现在把 `react@18.3.1` / `react-dom@18.3.1` 收进仓库自己的 devDependencies，搜索顺序里 `node_modules` 那条会命中，**闸门自包含，不再依赖外部临时目录**（真 Edge 43 条随即全过）。
+- 验证：`npm test` **413 项 384 通过 / 0 失败 / 29 跳过**（新增 2 条：一条锁协调者措辞，一条锁 provider 名字）。
+
 ## 0.9.30 · 2026-12-16 · 正式版
 
 - **只发改版说明里的两个数字，因为那是发版面。** 0.9.29 的验证行写的是 `410 项 381 通过` / `seam 三件套 20/20`，而**提交进去的树实际是 411/382 和 21/21**——成员在提交前把第 13 条用例（`PATH` 指向空目录模拟 git 不可用）加进了工作树，我的数字取自那次之前。**这已经是今晚第二次犯同一个错**（0.9.15 也是数字取自旧快照）。

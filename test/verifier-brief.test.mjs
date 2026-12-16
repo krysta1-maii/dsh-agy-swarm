@@ -265,3 +265,14 @@ test('验收者拿到「后合并冒烟」的合法通道，但不许把它记�
   j.append(plan(j.board, { workers: workers(1) }))
   assert.match(byName(j.board, 'verifier').brief, /never a changes review of a worker whose own checks passed/)
 })
+
+// 0.9.31：委派是干净上下文。鲸群一直用 spawn（inheritsParentContext=false），
+// 但从没写进规则；fork 会把手误连同结论一起交给子代理，独立性就假了。
+test('委派是干净上下文：简报自包含，fork 不算独立验证', () => {
+  const f = promptHarness()
+  const coordinator = f.prompt(f.rootAgent)
+  assert.match(coordinator, /runs in a fresh context and never sees this conversation/)
+  assert.match(coordinator, /summarize that into the brief instead of forking the context/)
+  assert.match(coordinator, /you know what you left out/)
+  assert.match(coordinator, /Never treat an opinion from a forked context as independent verification/)
+})
