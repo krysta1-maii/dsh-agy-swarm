@@ -547,3 +547,29 @@ test('有未签收报告的 worker 不能被静默退休——否则那份报告
   const delta = retire(j.board, worker(), { voidReports: true })
   assert.equal(delta.posts[0].fact.voidedReport, worker().report, '显式作废要留痕')
 })
+
+// 0.9.27：凭据里的 merge commit 不能只是声明。用本地 git 做两层零 token 校验：
+// ① 这个 commit 真的存在；② 它是 HEAD 的祖先（真合进去了）。不重放命令、不 clone。
+test('finish 凭据里的 commit 必须能被本地 git 证实存在', () => {
+  const setup = () => {
+    const j = journal()
+    j.append(plan(j.board, { workers: workers(2) }))
+    const verifier = byName(j.board, 'verifier')
+    for (const w of j.board.members.filter(m => m.role === 'worker')) {
+      const member = () => byName(j.board, w.name)
+      j.append({ update: [{ id: w.id, cursor: w.briefNo }] })
+      j.append(report(j.board, member(), 'done', member().briefNo))
+      j.append(review(j.board, verifier, { worker: w.name, report: member().report, verdict: 'pass',
+        evidence: 'Read the diff.', residualRisk: 'Only this path was checked.' }))
+    }
+    return j
+  }
+  // 校验结果一律落盘：没验就记 false，不沉默
+  const unchecked = finish(setup().board, 'done', { commit: 'ab12cd3', command: 'node seam.mjs', output: 'ok' })
+  assert.equal(unchecked.posts[0].fact.commitVerified, false, '没给 repo 时不能假装验过')
+  const verified = finish(setup().board, 'done', { commit: 'ab12cd3', command: 'node seam.mjs', output: 'ok',
+    repo: 'D:/pi/dsh-agy-swarm', commitVerified: true, commitOnHead: true })
+  assert.equal(verified.posts[0].fact.commitVerified, true)
+  assert.equal(verified.posts[0].fact.commitOnHead, true)
+  assert.equal(verified.posts[0].fact.repo, 'D:/pi/dsh-agy-swarm')
+})

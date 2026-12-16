@@ -1,8 +1,38 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { spawnSync } from 'node:child_process'
 import { LEAD, boardText, byName, finish, message, note, plan, report, review, revise } from './board.js'
 import { waitWithSignal } from './abort.js'
 
 const string = (description, required = false) => ({ type: 'string', description, ...(required && { required }) })
+
+/**
+ * 凭据里的 merge commit 只靠声明是不可信的。这里用**本地 git** 做两层低cost 校验：
+ *   ① 这个 commit 在给定仓库里真实存在；
+ *   ② 它是当前 HEAD 的祖先（即真的合进主线了）。
+ * 不做命令重放、不 clone：跑任意命令成本不可控，而「编一个不存在的 sha」才是最常见的敷衍。
+ */
+const gitOk = (repo, args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).status === 0
+
+function seamRepoOf(board, explicit) {
+  if (explicit) return explicit
+  const roots = board.members.map(member => member.checkout?.repositoryRoot).filter(Boolean)
+  if (roots.length) return roots[0]
+  for (const cwd of board.members.map(member => member.cwd).filter(Boolean)) {
+    if (gitOk(cwd, ['rev-parse', '--show-toplevel'])) return cwd
+  }
+  return null
+}
+
+function verifySeamCommit(board, seam) {
+  if (!seam?.commit) return seam
+  const repo = seamRepoOf(board, seam.repo)
+  if (!repo) return { ...seam, commitVerified: false }
+  if (!gitOk(repo, ['cat-file', '-e', `${seam.commit}^{commit}`])) {
+    throw new Error(`The seam commit ${seam.commit} does not exist in ${repo}. `
+      + 'Do not report a commit you cannot show — pass seam_repo if the round happened in another repository.')
+  }
+  return { ...seam, repo, commitVerified: true, commitOnHead: gitOk(repo, ['merge-base', '--is-ancestor', seam.commit, 'HEAD']) }
+}
 const route = { type: 'object',
   description: 'Optional DSH provider/model for this worker. It must be one of the routes DSH authorizes for child agents (DSH Settings → 允许 Agent 为子智能体选择模型); call list_subagent_models to list them. Omit to use the configured child default or inherit the coordinator.',
   additionalProperties: false, properties: {
@@ -151,11 +181,14 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
       seam_self_verified: { type: 'boolean',
         description: 'Set when no separate verifier existed and you ran the smoke yourself, so it is recorded as self-verified rather than an independent pass.' },
       seam_skip_reason: string('Only when no cross-module seam applies at all: why. Recorded on the board.'),
+      seam_repo: string('Absolute path of the repository the merge commit lives in. Needed when the round happened outside the session cwd; the commit is checked against it.'),
     }, (args, { root, board }) => {
-      rt.close(root, board, finish(board, args.summary, {
+      const seam = verifySeamCommit(board, {
         commit: args.seam_commit, command: args.seam_command, output: args.seam_output,
         selfVerified: args.seam_self_verified === true, skipReason: args.seam_skip_reason,
-      }))
+        repo: args.seam_repo,
+      })
+      rt.close(root, board, finish(board, args.summary, seam))
       return 'Whale Pod complete. Deliver the verified summary to the user.'
     })
 
