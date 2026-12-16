@@ -2,9 +2,15 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.33 · 2026-12-16 · 正式版
+
+- **只改一个链接：致谢里的账号写错了。** 0.9.32 的 README 与 CHANGELOG 把贡献者写成 `@starrim`（那是他的 git 署名），但他的 GitHub 账号是 **`starrimly`**——写出去的链接指向一个不存在的页面。发现方式是合并后用 `gh pr view 1 --json author` 核对真实登录名，而不是照抄 commit 的 `%an`。零代码改动。
+- 顺带确认了一件用户问过的事：**GitHub 的 Contributors 列表是自动的**，按提交邮箱统计，不存在的「手动加成员」这一步。`gh api repos/tigaly/dsh-agy-swarm/contributors` 现在返回 `tigaly 215` 与 `starrimly 1`，即合并保留原作者身份后自动出现。
+- 验证：`npm test` **420 项 391 通过 / 0 失败 / 29 跳过**；`npm run release:check` 三道全过。
+
 ## 0.9.32 · 2026-12-16 · 正式版
 
-- **对话流里的「运行中子智能体」状态行**（外部贡献：[`@starrim`](https://github.com/starrim) 的 [PR #1](https://github.com/tigaly/dsh-agy-swarm/pull/1)）。注册在 `conversation.input.dock` 槽位上：常驻显示正在跑的子代理数量（有 `working` 成员时文字带描边扫光），展开后列出成员、按 `working > paused > started` 排序，点一行直接跳到那个子代理的会话；`paused` 的单独计数显示。优先把自己挂到对话流 `[data-chat-flow]` 末尾，节点不存在时回退到 dock 内，卸载时清理 host 与 MutationObserver。
+- **对话流里的「运行中子智能体」状态行**（外部贡献：[`@starrimly`](https://github.com/starrimly) 的 [PR #1](https://github.com/tigaly/dsh-agy-swarm/pull/1)）。注册在 `conversation.input.dock` 槽位上：常驻显示正在跑的子代理数量（有 `working` 成员时文字带描边扫光），展开后列出成员、按 `working > paused > started` 排序，点一行直接跳到那个子代理的会话；`paused` 的单独计数显示。优先把自己挂到对话流 `[data-chat-flow]` 末尾，节点不存在时回退到 dock 内，卸载时清理 host 与 MutationObserver。
 - **合入前核过的**（不是"CI 绿就合"）：
   - `conversation.input.dock` 槽位在运行时真实存在，且 PR 用到的 props 与槽位 `standardProps` 对得上；槽位文档里「fixed overlay 必须 portal 到 body」的要求，PR 用 `require('react-dom').createPortal` 实现——这个 bundle 本身就是 `window.__ModuleLoader__.load({factory: require => …})`，master 里已有 3 处 `require('react')`，所以 portal 路径不是死代码。
   - `inject()` 是既有 API（master 的 5004/5360/5368 同形），PR 复用了已有的 `openWhale` / `onScreenSession`，`getSessions` 包了 try/catch 并在缺失时降级到 `useProjection`。
