@@ -58,10 +58,21 @@ test('seam: 伪造的 sha 直接拒绝，且与「没合并」是两条不同的
   } finally { await repo.dispose() }
 })
 
-test('seam: 推断不出仓库时记 false，绝不假装验过', () => {
-  const seam = verifySeamCommit({ commit: 'ab12cd3' }, null)
-  assert.equal(seam.commitVerified, false)
-  assert.equal(seam.commitOnHead, undefined, '没验就没有 commitOnHead')
+// 0.9.29：从「记一笔 false 然后放行」改成 fail-closed。记下来的字段没人读，
+// 那等于给闭锁开个后门——本会话 cwd 不是 git 仓库时这条路即可达。
+test('seam: 推断不出仓库时拒绝，不是记一笔 false 放行', () => {
+  assert.throws(() => verifySeamCommit({ commit: 'ab12cd3' }, null), /no repository could be inferred/)
+})
+
+test('seam: 仓库路径不是 git 仓库时，报的是仓库问题而不是「commit 不存在」', { skip: hasGit ? false : 'git unavailable' }, async () => {
+  const repo = await scratchRepo()
+  try {
+    // 只接受「仓库问题」这一句：带 |does not exist 的交替正则会放旧的混同文案过关，
+    // 那样这条用例就守不住「rev-parse 探测被删掉」的回归。
+    assert.throws(() => verifySeamCommit({ commit: repo.head }, 'N:/definitely-not-a-repo'),
+      /is not a git repository, or git is unavailable here/)
+    assert.throws(() => verifySeamCommit({ commit: 'deadbeef' }, repo.dir), /does not exist in/)
+  } finally { await repo.dispose() }
 })
 
 test('seam: 没有 commit 时原样返回，不去碰 git', () => {

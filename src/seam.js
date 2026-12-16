@@ -30,8 +30,19 @@ export function resolveSeamRepo(members, explicit) {
  */
 export function verifySeamCommit(seam, repo) {
   if (!seam?.commit) return seam
-  // 推断不出仓库时不能假装验过：记 false 让它在板史里可见。
-  if (!repo) return { ...seam, commitVerified: false }
+  // 推断不出仓库时必须拒绝，不能「记一笔 false 然后放行」——审计者指出这条路在
+  // 会话 cwd 不是 git 仓库时即可达，等于给闭锁开了个后门：记了也没人读。
+  if (!repo) {
+    throw new Error(`Cannot check the seam commit ${seam.commit}: no repository could be inferred. `
+      + 'Pass seam_repo with the absolute path of the repository that commit lives in — '
+      + 'evidence nobody can check is not evidence.')
+  }
+  // 先分辨「这里根本不是一个仓库」和「commit 不存在」：装饰成一句话会让三种原因
+  // （路径写错 / git 不可用 / commit 真没有）长得一样，排查时只能猜。
+  if (!gitOk(repo, ['rev-parse', '--show-toplevel'])) {
+    throw new Error(`${repo} is not a git repository, or git is unavailable here, so the seam commit `
+      + `${seam.commit} cannot be checked. Point seam_repo at a real checkout.`)
+  }
   if (!gitOk(repo, ['cat-file', '-e', `${seam.commit}^{commit}`])) {
     throw new Error(`The seam commit ${seam.commit} does not exist in ${repo}. `
       + 'Do not report a commit you cannot show — pass seam_repo if the round happened in another repository.')

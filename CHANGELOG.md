@@ -2,6 +2,19 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.29 · 2026-12-16 · 正式版
+
+- **推断不出仓库时，从「记一笔 false 放行」改成拒绝收队。** 0.9.28 遇到仓库不可推断时只把 `commitVerified` 记成 false 就放行——而那个字段**没有任何消费者**，等于给闭锁开了个后门。这条路在本会话就有得走：成员 cwd 是 `D:\pi`（不是 git 仓库），不传 `seam_repo` 就静默跳过全部校验。现在直接拒绝：
+
+  ```
+  Cannot check the seam commit <sha>: no repository could be inferred.
+  Pass seam_repo with the absolute path of the repository that commit lives in — evidence nobody can check is not evidence.
+  ```
+
+- **`does not exist` 不再一句话盖住三种原因。** 之前不管「sha 真不存在」「git 不可用」还是「`seam_repo` 路径写错」，报的都是「commit 不存在」——排查时只能猜。现在先用 `rev-parse --show-toplevel` 探一次：不是仓库就先报**仓库问题**，是仓库再报**commit 问题**。
+- 验证：`npm test` **410 项 381 通过 / 0 失败 / 29 跳过**；seam 三件套 20/20。改契约同时同步了三条按旧契约写的用例（`seam.test.mjs:61`、`seam-gate.test.mjs:145`、`seam-gate.test.mjs:257`），并把「指向不存在的 `seam_repo`」那条的预期从「commit 不存在」改成「仓库问题」。
+- 这两个问题都是成员在收队前独立发现的（`@developer-2` 报 1(a) 与「三种原因混一句」，`@reviewer-8` 在 #13 残余里标记 S-2），不是我自己看出来的。
+
 ## 0.9.28 · 2026-12-16 · 正式版
 
 - **「commit 存在但没合并」从软信号改成硬拒绝。** 0.9.27 只校验了 commit 存在，`is-ancestor` 的结果只记成 `commitOnHead: false`——一个没人会读的布尔。审计者指出：那等于「拿别的分支的 / 拿还没合并的」照样能过，0.9.27 的承诺是空的。现在 `exists 但不在 HEAD 祖先链上` 直接抛错：
@@ -14,7 +27,7 @@
   三种状态因此明确分开：**不存在**（`cat-file` 128）、**存在但没合并**（`is-ancestor` 1）、**在合并线上**（都通过）。
 - **seam 校验抽成 `src/seam.js`。** 之前它埋在 `tools.js` 里，单测够不着，只能靠真机跑一轮才知道对不对。现在 `verifySeamCommit(seam, repo)` / `resolveSeamRepo(members, explicit)` 可独立测试。
 - **补上「工具胶水」的覆盖缺口——这条是本轮最有价值的产出。** 评审在发版前抓到一次在途断裂：`tools.js` 的调用点没跟上 `seam.js` 的新签名，多 worker 轮次的收队全断，**而全量套件依然全绿**。原因：所有用例都直接调 `board.js` 的纯函数 `finish()`，**从来没有人走「工具参数 → seam 校验 → finish」这段胶水**。新增 `test/finish-tool.test.mjs`：真板（两个 worker 都签收）+ 真 git 仓库，从 `swarm_finish` 的 execute 入口驱动四条路径（无凭据拒 / 旁支 commit 拒 / 伪造 sha 拒 / 真 HEAD commit 放行且落 `commitVerified: true`）。
-- 验证：`npm test` **409 项 380 通过 / 0 失败 / 29 跳过**；新增 18 条回归（`test/seam.test.mjs` 6 条锁模块语义、`test/finish-tool.test.mjs` 1 条锁工具路径、`test/seam-gate.test.mjs` 12 条由成员贡献、用真实 git 驱动三态）。全部用 `git init` 造场景，不手写 diff 形状。
+- 验证：`npm test` **409 项 380 通过 / 0 失败 / 29 跳过**；新增 19 条回归（`test/seam.test.mjs` 6 条锁模块语义、`test/finish-tool.test.mjs` 1 条锁工具路径、`test/seam-gate.test.mjs` 12 条由成员贡献、用真实 git 驱动三态）。全部用 `git init` 造场景，不手写 diff 形状。
 - 已知边界：`is-ancestor` 判的是相对**被比对仓库的当前 HEAD**。若在另一个 checkout 里合并，必须用 `seam_repo` 指对，否则会被判成「没合并」——这是刻意 fail-closed。
 
 ## 0.9.27 · 2026-12-16 · 正式版

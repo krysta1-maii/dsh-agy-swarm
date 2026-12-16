@@ -137,16 +137,33 @@ test('仓库里不存在的 sha → 拒绝，且与「不在祖先链上」是�
   let message = ''
   try { verifySeamCommit({ commit: 'deadbeef', ...evidence }, repo.dir) } catch (error) { message = error.message }
   assert.doesNotMatch(message, /not on the line HEAD is on/, '不存在 ≠ 没合并，不能共用一句话')
-  // 指向不存在的 seam_repo 时同样拒绝（不静默通过）。注意：此时报错话说的是「commit 不存在」，
-  // 而实际可能是仓库路径写错了——语义偏歧，作为残余风险记录在报告里。
-  assert.throws(() => verifySeamCommit({ commit: repo.head, ...evidence }, join(repo.dir, 'missing')), /does not exist/)
+  // 指向不存在的 seam_repo 时同样拒绝（不静默通过）。0.9.29 起报的是**仓库问题**而不是
+  // 「commit 不存在」——三种原因（路径写错 / git 不可用 / commit 真没有）必须能分辨。
+  assert.throws(() => verifySeamCommit({ commit: repo.head, ...evidence }, join(repo.dir, 'missing')),
+    /is not a git repository, or git is unavailable/)
 })
 
-test('推断不出仓库时记 commitVerified=false，绝不静默通过', { skip }, () => {
-  const seam = verifySeamCommit({ commit: 'abcdef0', ...evidence }, null)
-  assert.equal(seam.commitVerified, false, '没有仓库就不能假装验过')
-  assert.notEqual(seam.commitOnHead, true, '没验过就不许出现 commitOnHead=true')
+// 0.9.29 起 fail-closed：推断不出仓库就拒绝，不再「记一笔 false 放行」。
+test('推断不出仓库时拒绝，不是静默放行', { skip }, () => {
+  assert.throws(() => verifySeamCommit({ commit: 'abcdef0', ...evidence }, null), /no repository could be inferred/)
   assert.equal(verifySeamCommit({ ...evidence }, null).commit, undefined, '没有 commit 时原样返回，不报错')
+})
+
+// 0.9.29 的三种失败原因必须能分辨：仓库路径写错 / git 不可用 / commit 真没有。
+// 仓库路径那条在上面；这里把 git 从 PATH 里拿走，报错必须落到「git/仓库问题」而不是
+// 「commit 不存在」——否则「我的 PATH 有问题」会被误读成「我编了个 sha」。
+test('git 不可用时报 git/仓库问题，不冒充「commit 不存在」', { skip }, () => {
+  const repo = sharedRepo()
+  const original = process.env.PATH
+  try {
+    process.env.PATH = join(tempBase(), 'no-git-here-' + process.pid)
+    assert.throws(() => verifySeamCommit({ commit: repo.head, ...evidence }, repo.dir),
+      /is not a git repository, or git is unavailable here/)
+  } finally {
+    process.env.PATH = original
+  }
+  // PATH 恢复后同一条调用必须重新通过：证明刚才的拒绝来自环境，不是 commit 本身。
+  assert.equal(verifySeamCommit({ commit: repo.head, ...evidence }, repo.dir).commitOnHead, true)
 })
 
 test('resolveSeamRepo：显式 > worktree 仓根 > cwd（必须真是仓库）> null', { skip }, () => {
@@ -254,16 +271,12 @@ test('swarm_finish 从成员 cwd 推断仓库，并据此拒绝旁支 commit', {
   }
 })
 
-test('swarm_finish 推断不出仓库时落 commitVerified=false，不沉默放行', { skip }, async () => {
+// 0.9.29 起 fail-closed：推断不出仓库时收队直接被拒，凭据不落板。
+test('swarm_finish 推断不出仓库时拒绝收队，不沉默放行', { skip }, async () => {
   const harness = finishHarness(roundBoard())
-  // 7–40 位十六进制是 finish() 的格式要求；这里给一个真实形状但（本仓）不存在的 sha，
-  // 因为没有仓库可以比对，它只能被记成「未证实」而绝不能被记成已证实。
-  await harness.finish({ summary: 'Verified.', seam_commit: 'abcdef0',
-    seam_command: evidence.command, seam_output: evidence.output })
-  const fact = harness.closed[0].posts[0].fact
-  assert.equal(fact.commit, 'abcdef0')
-  assert.equal(fact.commitVerified, false, '推断不出仓库时必须落 false')
-  assert.equal(fact.commitOnHead, undefined, '没验过就不许出现 commitOnHead')
+  await assert.rejects(harness.finish({ summary: 'Verified.', seam_commit: 'abcdef0',
+    seam_command: evidence.command, seam_output: evidence.output }), /no repository could be inferred/)
+  assert.equal(harness.closed.length, 0, '被拒时不能收队')
 })
 
 test('revision 表达式（HEAD / 分支名）不能冒充 merge commit', { skip }, async () => {
