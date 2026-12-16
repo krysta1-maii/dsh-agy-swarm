@@ -223,14 +223,36 @@ test('worktree 里的工作必须先提交再交付，且合并前要核对 comm
   assert.match(coordinator, /a branch still sitting on its base commit means nothing was committed/)
 })
 
-test('两个 worker 共享接口时，验收项里必须有跨模块冒烟', () => {
+// 0.9.24：跨模块冒烟不能塞进单个 worker 的验收项（一个分支缺另一边），
+// 而且它属于「验合并线的人」——有验收员就该验收员跑，只有 self 模式才轮到协调者。
+test('跨模块冒烟：运行时解析到单一角色，且 self 模式不得记成独立通过', () => {
   const f = promptHarness()
   const coordinator = f.prompt(f.rootAgent)
-  assert.match(coordinator, /When two workers share an interface in one batch, include one cross-module smoke command/)
-  assert.match(coordinator, /if you cannot write that command, the split is not clean enough to run in parallel/)
+  // 不写「A 或 B」：责任由「谁验合并线」解析，唯一的例外是 self 模式
+  assert.match(coordinator, /The duty resolves to exactly one role at run time/)
+  assert.match(coordinator, /ask it on the board after you merge and wait for its finding/)
+  assert.match(coordinator, /with no separate verifier you run it yourself and record it as self-verified in your finish summary — never as an independent pass/)
+  assert.match(coordinator, /Name the merge commit you ran it on/)
+  // 豁免只限端到端冒烟；worker 仍要自检自己的接口契约
+  assert.match(coordinator, /keep the per-worker check to its own interface contract instead/)
+  // 接缝要有强弱可区分的用例
+  assert.match(coordinator, /Give it a large-magnitude or boundary case/)
+  // 闭锁：没跑也不等于没事——留痕为空不能当绿色通过
+  assert.match(coordinator, /Not running it is not a neutral state either/)
+  assert.match(coordinator, /you may not report the combination as working while it is missing/)
+  // 接缝挂在集成而不在 worker：自身验收项过了的 worker 不应被否决
+  assert.match(coordinator, /Failing it blocks the round, not the worker/)
+  assert.match(coordinator, /you may not report the combination as working/)
 })
 
 test('共享目录模式下由协调者负责最终提交，否则改动永远躺在工作树里', () => {
   const f = promptHarness()
   assert.match(f.prompt(f.rootAgent), /In a shared directory \(no branch per worker\) you commit the verified work yourself before finishing/)
+})
+
+test('验收者拿到「后合并冒烟」的合法通道，不会被自己简报禁令挡住', () => {
+  const f = promptHarness()
+  const verifier = f.prompt(f.verifierAgent)
+  assert.match(verifier, /post-merge check, not an invented substitute/)
+  assert.match(verifier, /run it on the commit you are given and report that commit/)
 })

@@ -262,7 +262,7 @@ export function plan(board, args, defaultRoute, defaultOrigin = 'inherited') {
       + `Cover what crosses pieces: when the change touches a shared module or something its callers depend on, check the `
       + `seam itself — all modules can be green individually and still fail where they meet. `
       + `Send one swarm_review per report: pass with a one-line reason plus the residual risk you did not cover, or `
-      + `changes with file:line, observed behaviour and expected behaviour.${acceptanceText}`,
+      + `changes with file:line, observed behaviour and expected behaviour. If the coordinator later asks for one cross-module smoke on the merged commit, it is a declared post-merge check: run it on the commit you are given and name that commit.${acceptanceText}`,
       verifierFields) : null
     if (check) {
       add.push(check)
