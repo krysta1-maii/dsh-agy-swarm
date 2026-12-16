@@ -2,6 +2,19 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.32 · 2026-12-16 · 正式版
+
+- **对话流里的「运行中子智能体」状态行**（外部贡献：[`@starrim`](https://github.com/starrim) 的 [PR #1](https://github.com/tigaly/dsh-agy-swarm/pull/1)）。注册在 `conversation.input.dock` 槽位上：常驻显示正在跑的子代理数量（有 `working` 成员时文字带描边扫光），展开后列出成员、按 `working > paused > started` 排序，点一行直接跳到那个子代理的会话；`paused` 的单独计数显示。优先把自己挂到对话流 `[data-chat-flow]` 末尾，节点不存在时回退到 dock 内，卸载时清理 host 与 MutationObserver。
+- **合入前核过的**（不是"CI 绿就合"）：
+  - `conversation.input.dock` 槽位在运行时真实存在，且 PR 用到的 props 与槽位 `standardProps` 对得上；槽位文档里「fixed overlay 必须 portal 到 body」的要求，PR 用 `require('react-dom').createPortal` 实现——这个 bundle 本身就是 `window.__ModuleLoader__.load({factory: require => …})`，master 里已有 3 处 `require('react')`，所以 portal 路径不是死代码。
+  - `inject()` 是既有 API（master 的 5004/5360/5368 同形），PR 复用了已有的 `openWhale` / `onScreenSession`，`getSessions` 包了 try/catch 并在缺失时降级到 `useProjection`。
+  - `npm test` **419 项 390 通过 / 0 失败 / 29 跳过**（较 master +6，无回退）；sync-wire 一致性通过（`lib/client.js` 内联副本未被破坏）；GUARD PASS（无断言削弱、无 skip/only、未删测试）；真 Edge **43/43**；lockfile PASS。
+  - 该 PR 顺带把 `test/client.test.mjs` 里的注册数从 7/12 更新到 8/13——这是新增一条注册的必然结果，不是弱化断言。
+- **README 增加「外部贡献」小节致谢**；GitHub 的 Contributors 列表按提交邮箱自动统计，合并保留原作者身份后会自动出现，不需要手动加成员。
+- **顺带修掉一个既有缺陷：兜底推送工具不认合并提交。** 合完 PR 跑全量时 2 条 `api-push` 用例红了，原因不是 flaky——`tools/api-push.mjs`（github.com:443 不通时改用 REST API 推送的兜底路径）在 `collectLocal` 里写死 `parents.length !== 1` 就抛「只支持单父提交」。**每次 `--no-ff` 合 PR 都会造出双父提交，也就是兜底工具最需要它的时候恰好不可用。** 现在支持多父：树以第一父为 base 重建，`parents` 数组原样交给 GitHub 的建提交接口；根提交仍拒绝（没有父提交可算 base）。新增一条用真实 git 造 `--no-ff` 合并的用例，断言 plan 带出两个 parent 且改动面以第一父为基准。
+- 已知边界：预览 harness 只验证 `lib/client.js` 在合成环境下的行为，**「在真实 GUI 里长什么样」无法用它证明**；这条仍是上线后靠眼睛确认的部分。另外该状态行的 `order: 20` 与内置 `timeline`、`queue` 同序，三者相邻渲染。
+- 验证：`npm test` **420 项 391 通过 / 0 失败 / 29 跳过**；`npm run release:check` 三道全过（guard 基线 `v0.9.31`、真 Edge 43/43、lockfile）。
+
 ## 0.9.31 · 2026-12-16 · 正式版
 
 - **委派是干净上下文，这条纪律写进规则并钉进代码。** 鲸群从第一版起就用 `provider: 'spawn'`，成员**从来没看过协调者的对话**；但这只是「反正一直这么做」，规则里一个字都没有。用户问起才发现：换成 fork 也照样能跑，而没人会察觉。

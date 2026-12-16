@@ -141,4 +141,8 @@ dsh --profile <profile> --dump-config   # 应只有一条：id: agy-swarm / name
 
 ## 致谢
 
+**外部贡献**
+
+- [`@starrim`](https://github.com/starrim)（[PR #1](https://github.com/tigaly/dsh-agy-swarm/pull/1)）——对话流中的「运行中子智能体」状态行：常驻显示正在跑的子代理数量、展开后列出成员并可直接跳转到对应会话，优先挂载到 `[data-chat-flow]` 末尾、缺该节点时回退到输入框 dock。自带 392 行用例覆盖排序/闪烁、隐藏规则、展开与 Escape、portal 清理与 CSS 关键帧。自 0.9.32 起内置。
+
 角色头像来自 [chen-006/meow-ai-arena](https://github.com/chen-006/meow-ai-arena) 的 11 张立绘（压缩为 256px WebP 内联，无运行时请求）。按上游 NOTICE，这些往期形象不在该仓库 MIT 范围内，这里仅用于插件界面展示；出处与限制随包见 [`assets/avatars/NOTICE.md`](assets/avatars/NOTICE.md)。

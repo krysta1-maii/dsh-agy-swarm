@@ -186,6 +186,42 @@ test('api-push parses flags, accepts ssh and https remotes, and rejects unknown 
 })
 
 
+// 0.9.32：合并提交（--no-ff 合 PR）过去会让 api-push 预检直接抛「只支持单父提交」，
+// 而兜底推送最需要它的时候恰恰是刚合完一个 PR 的时候。这里用真实 git 造一个双父提交，
+// 断言 plan 带出两个 parent，且改动面以第一父为基准——否则它会在真正要用时失败。
+test('api-push plans a merge commit instead of refusing it', async () => {
+  const { collectLocal } = await import(pathToFileURL(API_PUSH).href)
+  const repo = mkdtempSync(join(tmpdir(), 'whale-merge-'))
+  const git = args => spawnSync('git', args, { cwd: repo, encoding: 'utf8' })
+  try {
+    git(['init', '-q'])
+    git(['config', 'user.email', 'merge@example.invalid'])
+    git(['config', 'user.name', 'merge'])
+    writeFileSync(join(repo, 'base.txt'), 'base\n')
+    git(['add', '-A'])
+    git(['commit', '-qm', 'base'])
+    git(['checkout', '-q', '-b', 'side'])
+    writeFileSync(join(repo, 'side.txt'), 'side\n')
+    git(['add', '-A'])
+    git(['commit', '-qm', 'side work'])
+    const mainBranch = git(['rev-parse', '--verify', 'master']).status === 0 ? 'master' : 'main'
+    git(['checkout', '-q', mainBranch])
+    writeFileSync(join(repo, 'main.txt'), 'main\n')
+    git(['add', '-A'])
+    git(['commit', '-qm', 'main work'])
+    assert.equal(git(['merge', '--no-ff', '-m', 'merge side', 'side']).status, 0)
+    const firstParent = git(['rev-parse', 'HEAD^1']).stdout.trim()
+
+    const plan = collectLocal({ repo, commit: 'HEAD' })
+    assert.equal(plan.parents.length, 2, 'merge commit must carry both parents')
+    assert.equal(plan.parent, firstParent, 'first parent stays the tree base')
+    assert.deepEqual(plan.files.map(file => file.path).sort(), ['side.txt'])
+  } finally {
+    rmSync(repo, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+
 test('release diagnostics detect a stale root version and optional peer metadata', () => {
   const root = mkdtempSync(join(tmpdir(), 'whale-lock-'))
   try {

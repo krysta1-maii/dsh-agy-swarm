@@ -96,7 +96,9 @@ export function collectLocal({ repo, commit = `HEAD`, tag = `` }) {
   const { headers, body } = splitObject(git(dir, 'cat-file', '-p', commitSha))
   const tree = headerOf(headers, 'tree')
   const parents = headers.filter(item => item.startsWith(`parent `)).map(item => item.slice(7))
-  if (!tree || parents.length !== 1) throw new Error(`只支持单父提交: ${commitSha} (parents=${parents.length})`)
+  // 合并提交（PR 的 --no-ff 合并）也是正常提交，兜底推送必须能处理：GitHub 的建提交 API
+  // 接受 parents 数组，树则以第一父为 base 重建。根提交没有父提交、无法算 base_tree，仍然拒绝。
+  if (!tree || parents.length < 1) throw new Error(`只支持有父提交的提交: ${commitSha} (parents=${parents.length})`)
   const [parent] = parents
   const changed = git(dir, 'diff', '--name-only', parent, commitSha).trim().split(`\n`).filter(Boolean)
   if (!changed.length) throw new Error(`提交 ${commitSha} 相对父提交没有文件改动`)
@@ -111,6 +113,7 @@ export function collectLocal({ repo, commit = `HEAD`, tag = `` }) {
     tree,
     localTree: git(dir, 'rev-parse', `${commitSha}^{tree}`).trim(),
     parent,
+    parents,
     parentTree: git(dir, 'rev-parse', `${parent}^{tree}`).trim(),
     author: parseIdentity(headerOf(headers, 'author')),
     committer: parseIdentity(headerOf(headers, 'committer')),
@@ -202,7 +205,7 @@ export async function pushPlan(plan, { token, api: root = `https://api.github.co
     if (tree.sha !== plan.localTree) throw new Error(`树不符: 本地 ${plan.localTree} / API ${tree.sha}`)
     log(`tree ok ${tree.sha}`)
     const commit = await api(client, `POST`, `/git/commits`, {
-      message: plan.message, tree: tree.sha, parents: [plan.parent], author: plan.author, committer: plan.committer,
+      message: plan.message, tree: tree.sha, parents: plan.parents, author: plan.author, committer: plan.committer,
     })
     if (commit.sha !== plan.commitSha) throw new Error(`提交不符: 本地 ${plan.commitSha} / API ${commit.sha}`)
     log(`commit ok ${commit.sha}`)
@@ -255,4 +258,3 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = error.usage ? 2 : 1
   })
 }
-
