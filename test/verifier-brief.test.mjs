@@ -230,7 +230,8 @@ test('跨模块冒烟：运行时解析到单一角色，且 self 模式不得�
   const coordinator = f.prompt(f.rootAgent)
   // 不写「A 或 B」：责任由「谁验合并线」解析，唯一的例外是 self 模式
   assert.match(coordinator, /The duty resolves to exactly one role at run time/)
-  assert.match(coordinator, /ask it on the board after you merge and wait for its finding/)
+  assert.match(coordinator, /merge first and then ask it on the board for the smoke on the merge commit/)
+  assert.match(coordinator, /never files it as a changes review against a worker whose own checks passed/)
   assert.match(coordinator, /with no separate verifier you run it yourself and record it as self-verified in your finish summary — never as an independent pass/)
   assert.match(coordinator, /Name the merge commit you ran it on/)
   // 豁免只限端到端冒烟；worker 仍要自检自己的接口契约
@@ -240,6 +241,9 @@ test('跨模块冒烟：运行时解析到单一角色，且 self 模式不得�
   // 闭锁：没跑也不等于没事——留痕为空不能当绿色通过
   assert.match(coordinator, /Not running it is not a neutral state either/)
   assert.match(coordinator, /you may not report the combination as working while it is missing/)
+  // 退休时序：人退了就没人可问，签过的也不作数
+  assert.match(coordinator, /retire members only after the merged check is done and its merge commit is on the board/)
+  assert.match(coordinator, /a review signed before retirement does not count/)
   // 接缝挂在集成而不在 worker：自身验收项过了的 worker 不应被否决
   assert.match(coordinator, /Failing it blocks the round, not the worker/)
   assert.match(coordinator, /you may not report the combination as working/)
@@ -250,9 +254,14 @@ test('共享目录模式下由协调者负责最终提交，否则改动永远�
   assert.match(f.prompt(f.rootAgent), /In a shared directory \(no branch per worker\) you commit the verified work yourself before finishing/)
 })
 
-test('验收者拿到「后合并冒烟」的合法通道，不会被自己简报禁令挡住', () => {
+test('验收者拿到「后合并冒烟」的合法通道，但不许把它记成对已通过 worker 的改动要求', () => {
   const f = promptHarness()
   const verifier = f.prompt(f.verifierAgent)
   assert.match(verifier, /post-merge check, not an invented substitute/)
-  assert.match(verifier, /run it on the commit you are given and report that commit/)
+  assert.match(verifier, /run it on the commit you are given and report that commit on the board/)
+  assert.match(verifier, /rather than filing it as a changes review against a worker whose own checks passed/)
+  // 简报同步带边界：接缝失败是集成失败，不得变成 worker 的 changes
+  const j = journal()
+  j.append(plan(j.board, { workers: workers(1) }))
+  assert.match(byName(j.board, 'verifier').brief, /never a changes review of a worker whose own checks passed/)
 })
