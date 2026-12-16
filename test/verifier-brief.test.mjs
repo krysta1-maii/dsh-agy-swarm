@@ -207,3 +207,30 @@ test('规格正文与验收项冲突时，worker 按验收项实现并上报', (
   assert.match(coordinator, /Your prose and your acceptance checks are two descriptions of one contract/)
   assert.match(coordinator, /never leave a worker to guess which one you meant/)
 })
+
+// 0.9.23：两条真机跑出来的缺口。
+// ① worker 在 worktree/分支里改完不提交——协调者策略说「合并分支」，但分支等于 base，
+//    工作树里的改动没有任何地方可合。提交必须是交付的一部分。
+// ② 两个 worker 共享接口时，各自的验收项都绿、拼起来仍可断（多文件任务实测）。
+test('worktree 里的工作必须先提交再交付，且合并前要核对 commit 真在分支上', () => {
+  const f = promptHarness()
+  const worker = f.prompt(f.workerAgent)
+  assert.match(worker, /not delivered until it is committed/)
+  assert.match(worker, /report the branch, the commit hash and the files you touched/)
+  assert.match(worker, /The coordinator merges branches, not working trees/)
+  const coordinator = f.prompt(f.rootAgent)
+  assert.match(coordinator, /Require the worker's report to name its branch and commit/)
+  assert.match(coordinator, /a branch still sitting on its base commit means nothing was committed/)
+})
+
+test('两个 worker 共享接口时，验收项里必须有跨模块冒烟', () => {
+  const f = promptHarness()
+  const coordinator = f.prompt(f.rootAgent)
+  assert.match(coordinator, /When two workers share an interface in one batch, include one cross-module smoke command/)
+  assert.match(coordinator, /if you cannot write that command, the split is not clean enough to run in parallel/)
+})
+
+test('共享目录模式下由协调者负责最终提交，否则改动永远躺在工作树里', () => {
+  const f = promptHarness()
+  assert.match(f.prompt(f.rootAgent), /In a shared directory \(no branch per worker\) you commit the verified work yourself before finishing/)
+})
