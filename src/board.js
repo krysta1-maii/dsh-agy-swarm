@@ -27,7 +27,9 @@ const factSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('finish'), commit: z.string().optional(), command: z.string().optional(),
     output: z.string().optional(), selfVerified: z.boolean().optional(), skipReason: z.string().optional(),
     // 凭据里那个 commit 有没有被本地 git 证实：true/false 都记，没验也要记成 false，不许沉默。
-    repo: z.string().optional(), commitVerified: z.boolean().optional(), commitOnHead: z.boolean().optional() }),
+    repo: z.string().optional(), commitVerified: z.boolean().optional(), commitOnHead: z.boolean().optional(),
+    // 会话工作目录不是 git 仓库时的显式交代：为什么这轮不需要版本控制。
+    noRepoReason: z.string().optional() }),
 ])
 const memberSchema = z.object({
   id: z.string(), name: nameSchema, role: z.enum(['coordinator', 'worker', 'verifier', 'monitor']),
@@ -510,7 +512,7 @@ export function finish(board, summary, seam = null) {
     const commit = String(seam.commit ?? '').trim()
     if (skip) {
       if (skip.length < 8) throw new Error('Explain why no cross-module smoke applies, in at least 8 characters.')
-      fact = { skipReason: skip }
+      fact = { skipReason: skip, ...(seam.noRepoReason ? { noRepoReason: seam.noRepoReason } : {}) }
     } else if (commit || seam.command || seam.output) {
       if (!/^[0-9a-f]{7,40}$/i.test(commit)) throw new Error('The cross-module smoke must name the merge commit it ran on (7-40 hex chars).')
       fact = { commit, command: nonblank(seam.command, 'seam.command'), output: nonblank(seam.output, 'seam.output'),
@@ -518,6 +520,7 @@ export function finish(board, summary, seam = null) {
         ...(seam.repo ? { repo: seam.repo } : {}),
         // 校验结果一律落盘：验过记 true/false，没验记 false —— 沉默不是通过。
         commitVerified: seam.commitVerified === true,
+        ...(seam.noRepoReason ? { noRepoReason: seam.noRepoReason } : {}),
         ...(seam.commitOnHead !== undefined ? { commitOnHead: seam.commitOnHead } : {}) }
     }
   }

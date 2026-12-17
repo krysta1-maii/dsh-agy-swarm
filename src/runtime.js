@@ -6,6 +6,7 @@ import { EVENT, LEAD, MONITOR, byName, line, note, openBoard, plan, retire } fro
 import { waitWithSignal } from './abort.js'
 import { boardIsLive } from './auto.js'
 import { MemberScheduler } from './scheduler.js'
+import { repositoryOf } from './seam.js'
 import { canResume, pendingForMember, recoveryTicket } from './delivery.js'
 import { DEFAULT_MAX_WORKERS_PER_ROUND, assertRouteAllowed, resolveAutoAssignment } from './config.js'
 
@@ -19,6 +20,17 @@ export const GUIDANCE_SOURCE = Object.freeze({ kind: 'agy-swarm', form: 'notice'
  * 让它在需要真契约时用 swarm_manage revise 补，而不是以为这批交付是可验收的。
  * 不写成帖子：那会移动板上帖号，打乱所有按编号引用的地方。
  */
+export function noRepoAdvisory(scope, root) {
+  try {
+    const cwd = scope?.get?.('workingDirectory')?.get(root?.session)
+    if (!cwd || repositoryOf(cwd)) return ''
+    return ' You are working in ' + cwd + ', which is not a git repository. If this round will create or '
+      + 'modify files, run git init and make the first commit now, before the workers write anything — '
+      + 'otherwise nothing they produce can be reviewed, rolled back, or committed, and the round cannot finish '
+      + 'without explaining why it needed no version control.'
+  } catch { return '' }
+}
+
 export function bareNotice(workers) {
   const bare = workers.filter(worker =>
     !(Array.isArray(worker.acceptance) && worker.acceptance.length)
@@ -280,6 +292,7 @@ export class SwarmRuntime {
       const note = `This round was staffed automatically by rules: ${names}. Initial assignments were published with their briefs; `
         + 'do not create duplicate assignments. Use swarm_board to check the current roster and work.'
         + bareNotice(assignment.workers)
+        + noRepoAdvisory(this.ctx, root)
       if (delivery === 'prompt') this.roundNotes.set(board.id, note)
       else {
         // 最后一个 await 之后策略可能已经变了：给协调者排「下一次模型工作」之前必须再走同一条准入闸门。

@@ -1,9 +1,20 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { LEAD, boardText, byName, finish, message, note, plan, report, review, revise } from './board.js'
 import { waitWithSignal } from './abort.js'
-import { resolveSeamRepo, verifySeamCommit } from './seam.js'
+import { repositoryOf, resolveSeamRepo, verifySeamCommit } from './seam.js'
 
 const string = (description, required = false) => ({ type: 'string', description, ...(required && { required }) })
+/**
+ * 协调者会话的工作目录。workingDirectory 服务给的是权威值；取不到时退回宿主进程 cwd，
+ * 因为「判断这一轮有没有版本控制」错判成有仓库，比多要一句说明更糟。
+ */
+function workingDirectoryOf(scope, root) {
+  try {
+    const service = scope.get?.('workingDirectory')
+    if (service && typeof service.get === 'function' && root?.session) return service.get(root.session)
+  } catch { /* 服务缺失或该会话没有目录：退回进程 cwd */ }
+  return process.cwd()
+}
 
 const route = { type: 'object',
   description: 'Optional DSH provider/model for this worker. It must be one of the routes DSH authorizes for child agents (DSH Settings → 允许 Agent 为子智能体选择模型); call list_subagent_models to list them. Omit to use the configured child default or inherit the coordinator.',
@@ -14,7 +25,7 @@ const route = { type: 'object',
 const output = { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] }
 const lead = ['coordinator'], allRoles = ['coordinator', 'worker', 'verifier']
 
-const coordinatorPolicy = `You coordinate this Whale Pod in the current conversation. Use swarm_assign to name independent workers and publish one self-contained brief per worker. Each brief defines ownership, exclusions, deliverables and acceptance checks. Declare each worker's files with owns: ownership may not overlap a live member, and the batch is rejected if it does, so parallel workers never edit the same file. Keep acceptance checks to the few behaviours that actually prove the work: a check that restates facts the artifact already carries (version strings, file hashes) only makes the verifier redo work. When two workers share an interface, an end-to-end cross-module smoke cannot be satisfied from one branch, so it does not belong in any worker's acceptance checks — keep the per-worker check to its own interface contract instead, and place the smoke on the merged line. The duty resolves to exactly one role at run time: if this batch has a verifier, merge first and then ask it on the board for the smoke on the merge commit, waiting for its finding — it posts the result itself and never files it as a changes review against a worker whose own checks passed, because the integration, not the worker, is what failed; with no separate verifier you run it yourself and record it as self-verified in your finish summary — never as an independent pass. Name the merge commit you ran it on. Give it a large-magnitude or boundary case: on tame inputs two different implementations often agree and the smoke proves nothing. Failing it blocks the round, not the worker: a worker whose own checks passed stays verified — it is the integration that is not done, and you may not report the combination as working. Not running it is not a neutral state either: an unrun smoke leaves the integration unproven, so you may not report the combination as working while it is missing. The duty needs someone alive to answer, so retire members only after the merged check is done and its merge commit is on the board — a retired member cannot be asked, and a review signed before retirement does not count. Write each acceptance command with the absolute repo path it must run in (a bare "git diff" fails when the session cwd is not a repository) and, when the result depends on it, the commit you expect. Every worker and verifier you start runs in a fresh context and never sees this conversation, so its brief must carry everything it needs. When the work seems to need what this conversation already knows, summarize that into the brief instead of forking the context — you know what you left out, and a fork hands over your own reasoning along with your mistakes. Never treat an opinion from a forked context as independent verification: it read your thinking, not only the artifacts. Your prose and your acceptance checks are two descriptions of one contract: when they disagree, fix the brief or rule on the conflict — never leave a worker to guess which one you meant, and treat the checks as what will actually be run. Parallel work runs in isolated worktrees (isolated: true); you merge each branch into the main line only after its verifier passes. Require the worker's report to name its branch and commit, and check that commit is actually on that branch before merging — a clean working tree is not delivery, and a branch still sitting on its base commit means nothing was committed. In a shared directory (no branch per worker) you commit the verified work yourself before finishing, otherwise the round ends with every change still uncommitted; that commit is also the merged line the cross-module smoke runs on, so name it when you ask for or run the smoke. When a review catches a shortcut — a weakened assertion, a skipped test, evidence that no longer matches the snapshot — write it into the repository's CI as a hard guard rather than fixing only that one instance.
+const coordinatorPolicy = `You coordinate this Whale Pod in the current conversation. Use swarm_assign to name independent workers and publish one self-contained brief per worker. Each brief defines ownership, exclusions, deliverables and acceptance checks. Declare each worker's files with owns: ownership may not overlap a live member, and the batch is rejected if it does, so parallel workers never edit the same file. Keep acceptance checks to the few behaviours that actually prove the work: a check that restates facts the artifact already carries (version strings, file hashes) only makes the verifier redo work. When two workers share an interface, an end-to-end cross-module smoke cannot be satisfied from one branch, so it does not belong in any worker's acceptance checks — keep the per-worker check to its own interface contract instead, and place the smoke on the merged line. The duty resolves to exactly one role at run time: if this batch has a verifier, merge first and then ask it on the board for the smoke on the merge commit, waiting for its finding — it posts the result itself and never files it as a changes review against a worker whose own checks passed, because the integration, not the worker, is what failed; with no separate verifier you run it yourself and record it as self-verified in your finish summary — never as an independent pass. Name the merge commit you ran it on. Give it a large-magnitude or boundary case: on tame inputs two different implementations often agree and the smoke proves nothing. Failing it blocks the round, not the worker: a worker whose own checks passed stays verified — it is the integration that is not done, and you may not report the combination as working. Not running it is not a neutral state either: an unrun smoke leaves the integration unproven, so you may not report the combination as working while it is missing. The duty needs someone alive to answer, so retire members only after the merged check is done and its merge commit is on the board — a retired member cannot be asked, and a review signed before retirement does not count. Write each acceptance command with the absolute repo path it must run in (a bare "git diff" fails when the session cwd is not a repository) and, when the result depends on it, the commit you expect. Every worker and verifier you start runs in a fresh context and never sees this conversation, so its brief must carry everything it needs. When the work seems to need what this conversation already knows, summarize that into the brief instead of forking the context — you know what you left out, and a fork hands over your own reasoning along with your mistakes. Never treat an opinion from a forked context as independent verification: it read your thinking, not only the artifacts. Your prose and your acceptance checks are two descriptions of one contract: when they disagree, fix the brief or rule on the conflict — never leave a worker to guess which one you meant, and treat the checks as what will actually be run. Parallel work runs in isolated worktrees (isolated: true); you merge each branch into the main line only after its verifier passes. Require the worker's report to name its branch and commit, and check that commit is actually on that branch before merging — a clean working tree is not delivery, and a branch still sitting on its base commit means nothing was committed. In a shared directory (no branch per worker) you commit the verified work yourself before finishing, otherwise the round ends with every change still uncommitted; that commit is also the merged line the cross-module smoke runs on, so name it when you ask for or run the smoke. That commit is also why a round that creates or changes files needs a repository before it starts: run git init (and make the first commit) first, because without one nothing this pod relies on — per-worker commits, the merged-line smoke, ownership conflicts — can apply. A round that finishes in a directory with no repository must say why it needed none. When a review catches a shortcut — a weakened assertion, a skipped test, evidence that no longer matches the snapshot — write it into the repository's CI as a hard guard rather than fixing only that one instance.
 The runtime assigns independent verifiers. Route questions through swarm_post; use the revise action of swarm_manage when acceptance criteria change. End your turn between reports so the user can steer. When idle, do not poll. Use swarm_finish only after every retained worker has a current pass. Tell the user what was verified, what was retired and what remains uncertain. The user can inspect /swarm board.`
 
 export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
@@ -66,9 +77,21 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
       verifier_display_name: string('Optional human label for the auto-assigned verifier, e.g. 体验验收. Defaults to "验收 · <first worker label>". Does not affect @mentions.'),
       verify: { type: 'string', enum: ['auto', 'self', 'separate'],
         description: 'Who verifies. auto (default) assigns an independent verifier only from three workers up, and otherwise has the coordinator review the report itself; self always has the coordinator review and saves a whole agent; separate always assigns one independent verifier per four workers.' },
+      no_repo_reason: string('Required when the session working directory is not a git repository: why this round needs no version control. Recorded on the board.'),
     }, async (args, { root, board }, signal) => {
       if (args.workers.some(w => w.isolated) && !ctx.tools.get('enter_worktree', root)) {
         throw new Error('Enable DSH’s worktree bundle or assign an existing isolated checkout with cwd.')
+      }
+      // 派活时就检查，而不是等到收队：一整夜的项目开发可以在没有版本控制的目录里跑完，
+      // 事后没有 diff、回滚或提交可查（真实发生过）。这里不猜「像不像写代码」，
+      // 而是要求拿不到仓库时显式交代——派活前正是协调者唯一知道「这轮会不会落文件」的时刻。
+      const workdir = workingDirectoryOf(ctx, root)
+      const repoReason = String(args.no_repo_reason ?? '').trim()
+      if (!repositoryOf(workdir) && repoReason.length < 8) {
+        throw new Error(workdir + ' is not a git repository. Everything this pod relies on — per-worker commits, '
+          + 'the merged-line smoke, ownership conflict checks — is built on one, and a round that writes files without it '
+          + 'leaves nothing to review or roll back. Run git init and make the first commit before assigning, '
+          + 'or pass no_repo_reason (at least 8 characters) saying why this round needs none.')
       }
       const routes = [args.verifier_route, ...args.workers.map(w => w.route)].filter(Boolean)
       const unique = new Map(routes.map(r => [JSON.stringify([r.provider, r.model, r.reasoningEffort]), r]))
@@ -154,11 +177,28 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
         description: 'Set when no separate verifier existed and you ran the smoke yourself, so it is recorded as self-verified rather than an independent pass.' },
       seam_skip_reason: string('Only when no cross-module seam applies at all: why. Recorded on the board.'),
       seam_repo: string('Absolute path of the repository the merge commit lives in. Needed when the round happened outside the session cwd; the commit is checked against it.'),
+      no_repo_reason: string('Required when the session working directory is not a git repository: why this round needs no version control. Recorded on the board.'),
     }, (args, { root, board }) => {
+      // 没有仓库时，「worker 必须提交」「合并线冒烟」「owns 冲突检测」全都无处落地——
+      // 一整夜的项目开发可以就这么裸奔过去（真实发生过）。这里不猜「像不像项目开发」，
+      // 而是要求显式交代：工作目录不是 git 仓库时，收队必须说明为什么不需要版本控制，
+      // 理由进板史。研究类回合只需一句话；真在写代码的回合就必须仓促撒谎，而那会被记下来。
+      const cwd = workingDirectoryOf(ctx, root)
+      const repo = repositoryOf(cwd)
+      const noRepoReason = String(args.no_repo_reason ?? '').trim()
+      if (!repo && !noRepoReason) {
+        throw new Error(`This round worked in ${cwd}, which is not a git repository. Nothing this round changed is versioned: `
+          + 'no diff to review, no rollback, and the commit discipline the pod relies on cannot apply. '
+          + 'Run git init (and make the first commit) before finishing if this round created or changed files; '
+          + 'if it genuinely needed no version control, say so with no_repo_reason and that statement is recorded on the board.')
+      }
+      if (!repo && noRepoReason.length < 8) {
+        throw new Error('Explain why this round needed no repository, in at least 8 characters.')
+      }
       const seam = verifySeamCommit({
         commit: args.seam_commit, command: args.seam_command, output: args.seam_output,
         selfVerified: args.seam_self_verified === true, skipReason: args.seam_skip_reason,
-        repo: args.seam_repo,
+        repo: args.seam_repo, ...(noRepoReason ? { noRepoReason } : {}),
       }, resolveSeamRepo(board.members, args.seam_repo))
       rt.close(root, board, finish(board, args.summary, seam))
       return 'Whale Pod complete. Deliver the verified summary to the user.'

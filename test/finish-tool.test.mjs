@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EVENT, byName, openBoard, plan, projection, report, review } from '../src/board.js'
@@ -37,7 +38,7 @@ async function scratchRepo() {
 }
 
 /** 造一块「两个 worker 都签收完」的真板，再把 swarm_finish 工具挂上去。 */
-function finishHarness() {
+function finishHarness(options = {}) {
   const root = { id: 'root', session: { header: {} }, model: { current: () => ({ provider: 'p', model: 'm' }) } }
   const board = openBoard(root, 'Seam gate')
   let state = projection.init({ id: root.id }, 0)
@@ -62,6 +63,12 @@ function finishHarness() {
   const closed = []
   const ctx = {
     agents: new Map([[root.id, root]]),
+    // 收队门禁要问「这一轮的工作目录是不是 git 仓库」；默认不提供该服务，
+    // 于是退回宿主进程 cwd（测试进程就在仓库里），既有用例因此不受影响。
+    get(name) {
+      if (name !== 'workingDirectory' || options.workingDirectory === undefined) return undefined
+      return { get: () => options.workingDirectory }
+    },
     tools: { guard() {}, get() { return undefined }, register(tool) { tools.set(tool.name, tool) } },
     systemPrompt: { section() {}, getSectionOrder: () => 10 },
   }
@@ -75,7 +82,7 @@ function finishHarness() {
   }
   registerSwarmTools(ctx, rt, { mode: { enabled: () => true }, auto: null })
   const exec = { agent: root, signal: { throwIfAborted() {} } }
-  return { tool: tools.get('swarm_finish'), exec, closed }
+  return { tool: tools.get('swarm_finish'), tools, exec, closed }
 }
 
 test('swarm_finish 工具：无凭据拒绝，真实 commit 放行并落 commitVerified', { skip: hasGit ? false : 'git unavailable' }, async () => {
@@ -109,4 +116,54 @@ test('swarm_finish 工具：无凭据拒绝，真实 commit 放行并落 commitV
     assert.equal(fact.commitOnHead, true)
     assert.equal(fact.selfVerified, true)
   } finally { await repo.dispose() }
+})
+
+// 0.9.35：一整夜的项目开发在非仓库目录里裸奔过去，事后谁都看不出来——
+// 因为没有仓库，「必须提交」「合并线冒烟」「owns 冲突检测」全都无处落地。
+// 这里不猜「像不像项目开发」，只要求非仓库目录收队时必须显式交代，理由进板史。
+test('工作目录不是 git 仓库时，收队必须显式说明为什么不需要版本控制', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'whale-norepo-'))
+  try {
+    // 非仓库 + 不给理由 -> 拒绝，并明确提示先 git init
+    const bare = finishHarness({ workingDirectory: outside })
+    await assert.rejects(bare.tool.execute({ summary: 'done', seam_skip_reason: 'single module, no shared interface' },
+      bare.exec), /not a git repository/)
+    assert.equal(bare.closed.length, 0, '被拒时不得收队')
+
+    // 理由太短也不行——「n/a」不是交代
+    const shrug = finishHarness({ workingDirectory: outside })
+    await assert.rejects(shrug.tool.execute({ summary: 'done', seam_skip_reason: 'single module, no shared interface',
+      no_repo_reason: 'n/a' }, shrug.exec), /at least 8 characters/)
+
+    // 给足理由才放行，且理由写进 finish 事实
+    const explained = finishHarness({ workingDirectory: outside })
+    await explained.tool.execute({ summary: 'done', seam_skip_reason: 'read-only research round, no files changed',
+      no_repo_reason: 'read-only research round, no files changed' }, explained.exec)
+    assert.equal(explained.closed.length, 1)
+    assert.equal(explained.closed[0].posts.at(-1).fact.noRepoReason, 'read-only research round, no files changed')
+  } finally {
+    rmSync(outside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+// 0.9.35：仓库检查必须在**派活**时就做。收队时才拦等于让一整夜的项目开发裸奔完再问，
+// 那时既没有 diff 也没有回滚点，损失已经发生。
+test('派活前就检查仓库：非仓库目录且不交代，直接拒绝派活', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'whale-assign-norepo-'))
+  try {
+    const h = finishHarness({ workingDirectory: outside })
+    const assign = h.tools.get('swarm_assign')
+    // 不交代 -> 拒绝，并明确给出 git init 与 no_repo_reason 两条出路
+    await assert.rejects(assign.execute({ title: 't', workers: [{ name: 'a', brief: 'do a thing' }] }, h.exec),
+      /not a git repository/)
+    await assert.rejects(assign.execute({ title: 't', workers: [{ name: 'a', brief: 'do a thing' }] }, h.exec),
+      /Run git init/)
+    // 交代太短 -> 同样拒绝
+    await assert.rejects(assign.execute({ title: 't', workers: [{ name: 'a', brief: 'do a thing' }], no_repo_reason: 'nah' }, h.exec),
+      /at least 8 characters/)
+    // 拒绝发生在任何板面写入之前
+    assert.equal(h.closed.length, 0)
+  } finally {
+    rmSync(outside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
 })

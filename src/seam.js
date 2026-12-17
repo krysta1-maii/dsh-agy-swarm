@@ -11,6 +11,17 @@ import { spawnSync } from 'node:child_process'
 
 const gitOk = (repo, args) => spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).status === 0
 
+/**
+ * 这个目录属于哪个仓库？返回仓根，或 null。
+ * 用来回答「这一轮到底有没有版本控制」——没有仓库时，worker 的「必须提交」、
+ * 合并线冒烟、owns 冲突检测全都无处落地，这件事不能靠协调者自觉。
+ */
+export function repositoryOf(dir) {
+  if (!dir) return null
+  const probe = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' })
+  return probe.status === 0 ? probe.stdout.trim() : null
+}
+
 /** 找到凭据该拿去哪个仓库比对：显式指定的优先，其次成员 worktree 的仓根，最后成员 cwd。 */
 export function resolveSeamRepo(members, explicit) {
   if (explicit) return explicit
