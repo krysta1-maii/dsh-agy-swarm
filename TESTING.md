@@ -4,7 +4,7 @@
 
 ## 当前正式版的异机放行条件
 
-当前正式版为 0.9.0（安装用 `@tigaly/dsh-whale-pod@latest`，或本地 tgz）。每次发布都需重新验收。请为每个通道选择满足对应宿主 `engines.node` 的 Node 版本，记录 tgz 的 SHA-256，保留一份带有非默认规则、黑名单和旧会话的独立 profile。请同时更新宿主插件和 Web 资产。历史版本的实机结论只供对照。
+当前正式版见 [`CHANGELOG.md`](./CHANGELOG.md) 顶部条目（安装用 `@tigaly/dsh-whale-pod@latest`，或本地 tgz）——**这里不写死版本号**：`0.9.0` 那句一路留到 0.9.32，被外部评审当事实核对时才暴露。每次发布都需重新验收。请为每个通道选择满足对应宿主 `engines.node` 的 Node 版本，记录 tgz 的 SHA-256，保留一份带有非默认规则、黑名单和旧会话的独立 profile。请同时更新宿主插件和 Web 资产。历史版本的实机结论只供对照。
 
 ### 本轮重点
 
@@ -97,7 +97,7 @@ dsh --profile swarm-acceptance
 
 ## 可单独运行的回归用例
 
-从**源码仓库**运行以下命令；发布 tgz 不含 `test/` 和 `tools/`，不能只解包发布包来跑源码回归。此组用例使用内存会话和受控的子代理接口，覆盖编号、过期复核、返工、重放、容量、提及、暂停和停滞监控。真实 DSH 对话和 Web 界面由上面的步骤覆盖。
+从**源码仓库**运行以下命令；发布 tgz 只含发版闸门要用的 `tools/guard-shortcuts.mjs` 与 `tools/browser-check.mjs`，**不含 `test/` 和其余 `tools/` 脚本**（如 `api-push.mjs`），所以不能只解包发布包来跑源码回归。此组用例使用内存会话和受控的子代理接口，覆盖编号、过期复核、返工、重放、容量、提及、暂停和停滞监控。真实 DSH 对话和 Web 界面由上面的步骤覆盖。
 
 R7 选择 **npm + `package-lock.json`（lockfileVersion 3）**，因为仓库既有脚本和验收命令都使用 npm，不再引入第二套包管理器。前置条件是 Node `>=24.9.0` 与可访问锁文件 registry 的网络；`npm ci` 会严格按锁文件安装 RC 开发依赖，不修改 manifest，也不需要复制任何已有 `node_modules`。
 

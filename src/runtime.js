@@ -12,6 +12,20 @@ import { DEFAULT_MAX_WORKERS_PER_ROUND, assertRouteAllowed, resolveAutoAssignmen
 // DSH parses user messages for slash commands. Tag injected guidance as a
 // plugin notice and strip the command so it cannot re-enter this plugin.
 export const GUIDANCE_SOURCE = Object.freeze({ kind: 'agy-swarm', form: 'notice', summary: 'Swarm guidance' })
+/**
+ * 规则模板天生不带 acceptance/owns（见 config.js 的 normalizeWorker：schema 里没有这两个字段），
+ * 所以按规则自动建出来的每一批，简报里都没有任何机器可检的东西。这不是错误——模板就是模板，
+ * 它换来的是快速开局——但不能让它悄悄过去：把这件事写进协调者拿到的那段指引里，
+ * 让它在需要真契约时用 swarm_manage revise 补，而不是以为这批交付是可验收的。
+ * 不写成帖子：那会移动板上帖号，打乱所有按编号引用的地方。
+ */
+export function bareNotice(workers) {
+  const bare = workers.filter(worker =>
+    !(Array.isArray(worker.acceptance) && worker.acceptance.length)
+    && !(Array.isArray(worker.owns) && worker.owns.length))
+  if (!bare.length) return ''
+  return ` These briefs came from role templates and carry no acceptance checks and no file ownership (${bare.map(worker => '@' + worker.name).join(', ')}), so nothing in them is machine-checkable. Starting is fine; when the round needs a real contract, revise them with swarm_manage before the work counts.`
+}
 
 export function guidance(objective, instruction) {
   const goal = String(objective ?? '').replace(/^\s*\/(?:swarm|鲸群)(?=\s|$)[ \t]*/i, '').trim()
@@ -265,6 +279,7 @@ export class SwarmRuntime {
       const names = assignment.rules.map(rule => rule.name).join(', ')
       const note = `This round was staffed automatically by rules: ${names}. Initial assignments were published with their briefs; `
         + 'do not create duplicate assignments. Use swarm_board to check the current roster and work.'
+        + bareNotice(assignment.workers)
       if (delivery === 'prompt') this.roundNotes.set(board.id, note)
       else {
         // 最后一个 await 之后策略可能已经变了：给协调者排「下一次模型工作」之前必须再走同一条准入闸门。

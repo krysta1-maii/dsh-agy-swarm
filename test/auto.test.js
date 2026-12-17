@@ -43,3 +43,19 @@ test('objectiveOf only accepts direct human prompts', () => {
   assert.equal(objectiveOf({ source: { kind: 'user' }, content: [{ type: 'image' }] }), '')
   assert.equal(objectiveOf(undefined), '')
 })
+
+// 0.9.34：规则模板的 worker 结构上就没有 acceptance/owns（config.js 的 normalizeWorker 没这两个字段），
+// 所以自动建出来的每一批都不可机器验收。这句提示必须只在真的缺契约时出现——
+// 否则要么噪声（每轮都说），要么沉默（协调者以为这批可验收）。
+test('自动建队：简报缺验收项与归属时，给协调者的指引里必须点出来', async () => {
+  const { bareNotice } = await import('../src/runtime.js')
+  const bare = bareNotice([{ name: 'developer-2', brief: '模板' }, { name: 'tester-6', brief: '模板' }])
+  assert.match(bare, /no acceptance checks and no file ownership/)
+  assert.match(bare, /@developer-2, @tester-6/)
+  assert.match(bare, /revise them with swarm_manage/)
+  assert.equal(bareNotice([{ name: 'fix-1', owns: ['src/a.js'], acceptance: [{ command: 'node a', expect: 'ok' }] }]), '')
+  // 只有 owns、没有 acceptance 时不触发：提示说的是「既没有验收项也没有归属」，
+  // 而规则模板这一路结构上两者都给不了（config.js 的 normalizeWorker 没有这两个字段），
+  // 所以这条提示只负责把「纯模板批」标出来，不承担「有归属缺验收」的通用告警。
+  assert.equal(bareNotice([{ name: 'fix-1', owns: ['src/a.js'] }]), '')
+})
