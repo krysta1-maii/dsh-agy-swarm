@@ -276,3 +276,18 @@ test('委派是干净上下文：简报自包含，fork 不算独立验证', () 
   assert.match(coordinator, /you know what you left out/)
   assert.match(coordinator, /Never treat an opinion from a forked context as independent verification/)
 })
+
+// 0.9.36：真实事故——共享工作区里一个 worker 用 --amend 把别人已 staged 的文件卷进自己的提交，
+// 随后 git reset 把另一个 worker 的提交从分支上抹掉，对方不知道自己的提交已经没了。
+// 根因之一是我们的提示词只写了「run git add and commit」：在共享索引里，这正是 git add -A 的起点。
+test('提交纪律必须限定到自己 owns 的路径，并禁止共享树里的改写操作', () => {
+  const f = promptHarness()
+  const worker = f.prompt(f.workerAgent)
+  assert.match(worker, /stage only the exact paths you own \(never git add -A and never git add \.\)/)
+  assert.match(worker, /no --amend, no git reset in any form, no rebase, no checkout -- \./)
+  assert.match(worker, /To unstage, use git restore --staged <path>/)
+  assert.match(worker, /git show --stat <sha> rather than base\.\.HEAD/)
+  const coordinator = f.prompt(f.rootAgent)
+  assert.match(coordinator, /stage only the paths those workers own and never git add -A/)
+  assert.match(coordinator, /a reset can silently erase a commit whose author does not know it is gone/)
+})
