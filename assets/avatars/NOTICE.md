@@ -28,4 +28,8 @@ From episode 10 on the show uses a new set of characters, published under MIT in
 
 ---
 
-本目录 11 张 WebP 由上述 PNG 等比取景压缩而来，仅用于本插件界面头像。
+本目录 12 张 WebP 中，11 张由上述 PNG 等比取景压缩而来，仅用于本插件界面头像。
+
+**`minimax.webp` 是例外，它的许可是 MIT。** 这张来自上游顶层 [`art/outfits/elevator/MiniMax/`](https://github.com/chen-006/meow-ai-arena/tree/main/art/outfits/elevator/MiniMax)（第 10 集起的新形象集，按上游说明「是 MIT 的，可以放心用」），源图为 `格子衫/01_常态.png`。处理方式是：取头肩方图 → 把连通的白色背景填充为与其余头像一致的深蓝 `rgb(17,34,56)`（只从四角漫水填充，不碰角色身上的白色）→ 256×256 WebP。
+
+因此本目录里同时存在两种许可的素材：**旧的 11 张不在 MIT 范围内**，**`minimax.webp` 属于 MIT**。上游的 MIT 不适用于旧头像，本插件也不对旧头像另行授予 MIT；再分发时请分别对待。

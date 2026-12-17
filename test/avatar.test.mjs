@@ -300,3 +300,23 @@ test('保留旧版 CSS 变量名，外部主题覆盖仍然生效', () => {
   }
   assert.doesNotMatch(styleAttrOf(svg), /undefined|NaN/, '变量表不能带 undefined/NaN');
 });
+
+// MiniMax 是第 12 个角色，但它不该改变既有成员的分配：名字哈希的模数必须钉在 10。
+// 若有人把 MEMBER_COUNT 改回 AVATAR_VARIANTS.length - 1，这条会立刻红。
+test('MiniMax 用自己的立绘，且没有打乱既有的名字哈希分配', () => {
+  const index = AVATAR_VARIANTS.findIndex(variant => variant.key === 'minimax')
+  assert.ok(index >= 0, 'minimax 变体必须存在')
+  assert.equal(index, AVATAR_VARIANTS.length - 1, 'minimax 追加在末尾，便于按模型匹配命中')
+  assert.equal(AVATAR_VARIANTS.length, 12)
+  assert.ok(AVATAR_BITMAPS.minimax.length > 0, 'minimax 位图不能是空的')
+
+  // 模型匹配优先：minimax 的模型必须拿到 minimax 的立绘
+  assert.equal(avatarSvg('developer-2', { model: 'moma/minimax-m4' }), avatarSvg(index),
+    'minimax-m4 必须用 minimax 立绘')
+  // 不带模型时退回名字哈希，且绝不能落到 minimax（它是模型专属，不参与哈希）
+  assert.notEqual(avatarSvg('developer-2'), avatarSvg(index), '不带模型时不应命中 minimax')
+  for (const name of ['developer-2', 'tester-6', 'reviewer-8', 'security-2', 'debugger', 'refactorer']) {
+    const seed = avatarSeedOf(name)
+    assert.ok(seed >= 1 && seed <= 10, `${name} 的哈希种子必须落在 1..10，实际 ${seed}`)
+  }
+})

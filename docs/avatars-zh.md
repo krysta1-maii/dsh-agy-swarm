@@ -8,12 +8,12 @@
 
 | 项 | 值 |
 |---|---|
-| 变体数 | 11（1 个协调者 + 10 个成员） |
-| 素材来源 | `chen-006/meow-ai-arena` → `ctf/renderer/assets/avatars/*.png`（11 张全部使用） |
-| 使用边界 | 上游该目录的 NOTICE 明确旧头像不适用 MIT；保留出处和限制，详见第二节 |
-| 落盘 | `assets/avatars/<key>.webp`，256×256 WebP q80，合计 **152,908 字节**（约 149KB） |
-| 单张 | 7,802 – 17,650 字节（都 ≤ 25KB） |
-| 内联 | `lib/avatar.js` 里的 base64 表，共 203,896 字符（约 199KB） |
+| 变体数 | 12（1 个协调者 + 11 个成员槽位；第 12 项 `minimax` 只按模型匹配命中，不参与名字哈希） |
+| 素材来源 | 11 张来自 `chen-006/meow-ai-arena` → `ctf/renderer/assets/avatars/*.png`；`minimax` 来自上游顶层 `art/outfits/elevator/MiniMax/`（MIT） |
+| 使用边界 | 旧 11 张不适用 MIT（见第二节）；**`minimax` 属于 MIT**。两种许可并存，再分发时分别对待 |
+| 落盘 | `assets/avatars/<key>.webp`，256×256 WebP q80，合计 **170,742 字节**（约 167KB） |
+| 单张 | 7,802 – 17,834 字节（都 ≤ 25KB） |
+| 内联 | `lib/avatar.js` 里的 base64 表，共 227,676 字符（约 223KB） |
 | 运行期 | 零网络请求、零文件读取、零依赖：`avatarSvg()` 返回的 SVG 自包含 |
 
 ## 二、来源与使用边界
@@ -36,7 +36,7 @@
 >
 > 从第 10 集起节目换了一套新形象，那一套在仓库顶层的 [art/](https://github.com/chen-006/meow-ai-arena/tree/main/art)，是 MIT 的，可以放心用。想换头像：把同名的 png 放进这个目录即可。
 
-上述限制适用于本插件使用的旧头像。上游顶层 `art/` 新形象的 MIT 许可不能反向覆盖旧目录，本插件也不对这 11 张头像另行授予 MIT 许可。再分发时必须保留真实出处与使用限制，并遵守上游 NOTICE 中各原作者的要求；随包副本见 [assets/avatars/NOTICE.md](../assets/avatars/NOTICE.md)。
+上述限制适用于本插件使用的旧 11 张头像。上游顶层 `art/` 新形象的 MIT 许可不能反向覆盖旧目录，本插件也不对这 11 张头像另行授予 MIT 许可。**唯一的例外是 `minimax.webp`**：它取自 `art/` 新形象集，按上游说明属于 MIT。再分发时必须保留真实出处与使用限制，并遵守上游 NOTICE 中各原作者的要求；随包副本见 [assets/avatars/NOTICE.md](../assets/avatars/NOTICE.md)。
 
 ### 2.2 角色清单
 
@@ -69,7 +69,7 @@
    > 备选方案记录：按「圆的内接正方形」取 √2≈1.414 倍时，四角正好落在描边圆上，会在四个角留下浅青弧；
    > 取 1.6 倍才彻底避开描边。保留整圆（1.0 倍）在 48px 以上像「徽章」，在 24–36px 偏小，故不采用。
 2. **补满 alpha**：`千问`/`豆包` 的源图在圆内还有少量透明缺口（分别 3.9% / 7.9%），用 8 邻域向外扩散把
-   透明像素按邻近色填满，最终 11 张全部 `alpha=255`，不留任何透明像素（否则头像框的底色会透出来）。
+   透明像素按邻近色填满，最终每张全部 `alpha=255`，不留任何透明像素（否则头像框的底色会透出来）。
 
 然后编码为 256×256 WebP（q80, method=6），再 base64 内联进 `lib/avatar.js` 的 `AVATAR_BITMAPS` 表。
 源 PNG 只留在临时目录，**不进仓库、不进包**；`assets/avatars/*.webp` 与内联数据逐字节一致（有测试守着）。
@@ -141,10 +141,10 @@ curl -sSL -H "Accept: application/vnd.github.raw" \
 
 ## 五、体积与打包
 
-- 11 张 WebP 合计 **152,908 字节**；单张最大 17,650 字节（`opus`），最小 7,802 字节（`doubao`）。
+- 12 张 WebP 合计 **170,742 字节**；单张最大 17,834 字节（`minimax`），最小 7,802 字节（`doubao`）。
 - base64 后 203,896 字符；`lib/avatar.js` 总大小 218,884 字节，`lib/client.js` 同步后 481,287 字节。
 - `package.json` 的 `files[]` 增加了 `"assets"`，否则装包后 `assets/avatars/*.webp` 不会进包。
-- 包里只有这 11 张已使用的 WebP，没有源 PNG、没有中间产物（`test/avatar.test.mjs` 会比对目录清单）。
+- 包里只有这 12 张已使用的 WebP，没有源 PNG、没有中间产物（`test/avatar.test.mjs` 会比对目录清单）。
 
 ## 六、兜底：位图缺失时退回矢量 chibi
 
@@ -162,7 +162,7 @@ data URI 本身不会加载失败（不依赖网络和磁盘），所以正常�
 node tools/preview/avatar-sheet.mjs --out .artifacts/art/avatar-sheet.png
 ```
 
-输出一张对照图：11 个角色 × 24/32/48/64/96px 五档实际尺寸 + 圆形节点内缩 70% 裁切 + 退出态（灰度虚线），
+输出一张对照图：12 个角色 × 24/32/48/64/96px 五档实际尺寸 + 圆形节点内缩 70% 裁切 + 退出态（灰度虚线），
 深色与浅色两种背景，头像按应用内的圆角裁切显示（`.agy-avatar` 的 7px 圆角 + `overflow:hidden`）。
 
 自检标准（本轮逐张看过）：
