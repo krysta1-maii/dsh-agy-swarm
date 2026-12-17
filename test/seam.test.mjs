@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { resolveSeamRepo, verifySeamCommit } from '../src/seam.js'
+import { resolveSeamRepo, rewritesSince, verifySeamCommit } from '../src/seam.js'
 
 const hasGit = spawnSync('git', ['--version']).status === 0
 
@@ -89,4 +89,21 @@ test('seam: 仓库推断——显式优先，其次成员 worktree 的仓根', (
   assert.equal(resolveSeamRepo(members, 'X:/explicit'), 'X:/explicit')
   assert.equal(resolveSeamRepo(members, undefined), 'D:/pi/dsh-agy-swarm')
   assert.equal(resolveSeamRepo([{ cwd: 'N:/not-a-repo' }], undefined), null)
+})
+
+// 0.9.37：reflog 只到秒，轮次开始是毫秒，同一秒内的改写曾被整条漏掉。
+// 这条用例固定「轮次开始与改写发生在同一秒」的形状，防止下界被改回去。
+test('seam: 与轮次开始同一秒内的 rewrite 不能漏检', async () => {
+  const repo = await scratchRepo()
+  try {
+    const since = new Date().toISOString()          // 毫秒精度
+    spawnSync('git', ['commit', '--amend', '-m', 'same-second'], { cwd: repo.dir, encoding: 'utf8' })
+    const hits = rewritesSince(repo.dir, since)     // 同一秒内发生
+    assert.ok(hits.length >= 1, 'same-second rewrite must not be filtered out')
+    assert.match(hits[0].action, /amend/)
+    // 明显早于轮次的历史不该被算进来
+    assert.equal(rewritesSince(repo.dir, new Date(Date.now() + 60_000).toISOString()).length, 0)
+  } finally {
+    await repo.dispose()
+  }
 })

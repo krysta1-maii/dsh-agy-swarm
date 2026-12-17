@@ -22,6 +22,40 @@ export function repositoryOf(dir) {
   return probe.status === 0 ? probe.stdout.trim() : null
 }
 
+/**
+ * 收队时读 reflog，找出这一轮里出现过的改写历史操作。
+ *
+ * 真实事故的形状就是这样：reflog 里一行 `reset: moving to ...`，再一行 `commit (amend): ...`
+ * ——一个 worker 的提交被从分支上抹掉，而作者不知道自己的提交已经消失。
+ * 只读，不装 hook：hook 要写进用户的 .git/hooks，会和已有 hook 冲突，代价远大于收益。
+ *
+ * @returns {{sha: string, action: string, at: string}[]} 轮次开始之后发生的改写
+ */
+export function rewritesSince(dir, sinceIso) {
+  if (!dir) return []
+  const log = spawnSync('git', ['-C', dir, 'reflog', '--date=iso', '-n', '300', '--format=%H|%gs|%cd'],
+    { encoding: 'utf8' })
+  if (log.status !== 0) return []
+  const since = Date.parse(sinceIso)
+  if (Number.isNaN(since)) return []
+  // reflog 的 %cd 只到秒，而轮次开始时间是毫秒：同一秒内发生的改写会被算成「早于轮次」
+  // 而整条漏掉（实测踩到——板子建于 .602s，同秒内的 amend 记成 .000s 被过滤）。
+  // 把下界回退不到一秒，代价是最多少算 1 秒之前的一条，换来不漏检。
+  const from = since - 999
+  const out = []
+  for (const line of log.stdout.split('\n')) {
+    const [sha, subject, at] = line.split('|')
+    if (!sha || !subject || !at) continue
+    const when = Date.parse(at)
+    if (Number.isNaN(when) || when < from) continue
+    // 只认改写历史的两种：reset 移动分支、amend 替换提交。普通 commit / pull 不算。
+    if (/\breset: moving to\b/.test(subject) || /\(amend\)/.test(subject)) {
+      out.push({ sha: sha.slice(0, 7), action: subject, at })
+    }
+  }
+  return out
+}
+
 /** 找到凭据该拿去哪个仓库比对：显式指定的优先，其次成员 worktree 的仓根，最后成员 cwd。 */
 export function resolveSeamRepo(members, explicit) {
   if (explicit) return explicit

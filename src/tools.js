@@ -1,7 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { LEAD, boardText, byName, finish, message, note, plan, report, review, revise } from './board.js'
 import { waitWithSignal } from './abort.js'
-import { repositoryOf, resolveSeamRepo, verifySeamCommit } from './seam.js'
+import { repositoryOf, resolveSeamRepo, rewritesSince, verifySeamCommit } from './seam.js'
 
 const string = (description, required = false) => ({ type: 'string', description, ...(required && { required }) })
 /**
@@ -93,6 +93,14 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
           + 'leaves nothing to review or roll back. Run git init and make the first commit before assigning, '
           + 'or pass no_repo_reason (at least 8 characters) saying why this round needs none.')
       }
+      // worker 的 cwd 可以指到协调者目录之外：那等于在没有版本控制的地方干活，
+      // 而协调者那一侧的检查会显得一切正常。派活时就把它挡掉。
+      const strays = args.workers.filter(worker => worker.cwd && !repositoryOf(worker.cwd))
+      if (strays.length) {
+        throw new Error('These workers would work outside any git repository: '
+          + strays.map(worker => worker.name + ' -> ' + worker.cwd).join(', ')
+          + '. Their output would be unversioned; give them a cwd inside a repository, or initialize one there first.')
+      }
       const routes = [args.verifier_route, ...args.workers.map(w => w.route)].filter(Boolean)
       const unique = new Map(routes.map(r => [JSON.stringify([r.provider, r.model, r.reasoningEffort]), r]))
       await Promise.all([...unique.values()].map(r => rt.validateRoute(root, r, signal)))
@@ -178,6 +186,7 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
       seam_skip_reason: string('Only when no cross-module seam applies at all: why. Recorded on the board.'),
       seam_repo: string('Absolute path of the repository the merge commit lives in. Needed when the round happened outside the session cwd; the commit is checked against it.'),
       no_repo_reason: string('Required when the session working directory is not a git repository: why this round needs no version control. Recorded on the board.'),
+      rewrite_reason: string('Required when this round reset or amended commits: why that was deliberate. Recorded on the board.'),
     }, (args, { root, board }) => {
       // 没有仓库时，「worker 必须提交」「合并线冒烟」「owns 冲突检测」全都无处落地——
       // 一整夜的项目开发可以就这么裸奔过去（真实发生过）。这里不猜「像不像项目开发」，
@@ -195,10 +204,34 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
       if (!repo && noRepoReason.length < 8) {
         throw new Error('Explain why this round needed no repository, in at least 8 characters.')
       }
+      // 协调者的目录是仓库，不代表干活的地方也是：worker 的 cwd 可以指到仓库外。
+      // 那种情况下「有版本控制」只是协调者那一侧的表象，实际产物依然无处落地。
+      const strayCwds = board.members
+        .filter(member => member.role === 'worker' && member.state !== 'killed' && member.cwd)
+        .filter(member => !repositoryOf(member.cwd))
+        .map(member => '@' + member.name + ' -> ' + member.cwd)
+      if (strayCwds.length) {
+        throw new Error('These workers were working outside any git repository: ' + strayCwds.join(', ')
+          + '. Their output is unversioned even though the session directory may be a repository; '
+          + 'give them a cwd inside it, or initialize a repository there and make the first commit.')
+      }
+      // reflog 里出现 reset / amend，就是「有人改写了别人脚下的历史」的形状——
+      // 真实事故里，一个 worker 的提交被抹掉而作者并不知道。只读检查，不装 hook。
+      const roundStart = board.posts?.[0]?.at
+      const rewrites = repo ? rewritesSince(repo, roundStart) : []
+      const rewriteReason = String(args.rewrite_reason ?? '').trim()
+      if (rewrites.length && rewriteReason.length < 8) {
+        throw new Error('This round rewrote history in ' + repo + ': '
+          + rewrites.map(item => item.sha + ' ' + item.action).join('; ')
+          + '. In a shared tree that can erase a commit whose author does not know it is gone. '
+          + 'Say why with rewrite_reason (at least 8 characters) if those rewrites were deliberate, '
+          + 'or restore the erased commits before finishing.')
+      }
       const seam = verifySeamCommit({
         commit: args.seam_commit, command: args.seam_command, output: args.seam_output,
         selfVerified: args.seam_self_verified === true, skipReason: args.seam_skip_reason,
         repo: args.seam_repo, ...(noRepoReason ? { noRepoReason } : {}),
+        ...(rewriteReason ? { rewriteReason } : {}),
       }, resolveSeamRepo(board.members, args.seam_repo))
       rt.close(root, board, finish(board, args.summary, seam))
       return 'Whale Pod complete. Deliver the verified summary to the user.'

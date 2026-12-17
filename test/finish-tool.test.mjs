@@ -49,7 +49,7 @@ function finishHarness(options = {}) {
     return state.board
   }
   append({ open: board })
-  append(plan(state.board, { workers: [{ name: 'left', brief: 'L' }, { name: 'right', brief: 'R' }] }))
+  append(plan(state.board, { workers: options.workers ?? [{ name: 'left', brief: 'L' }, { name: 'right', brief: 'R' }] }))
   const verifier = byName(state.board, 'verifier')
   for (const name of ['left', 'right']) {
     const member = () => byName(state.board, name)
@@ -165,5 +165,41 @@ test('派活前就检查仓库：非仓库目录且不交代，直接拒绝派�
     assert.equal(h.closed.length, 0)
   } finally {
     rmSync(outside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+// —— 0.9.37：两个由「测试目录 + git init」实测暴露的缺口 ——————————————
+
+// ① worker 的 cwd 可以指到协调者目录之外：那里没有版本控制，
+//    而协调者那一侧的检查会显得一切正常。
+test('派活时就要拦住「worker 的 cwd 在仓库之外」', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'whale-stray-'))
+  try {
+    const h = finishHarness()
+    const assign = h.tools.get('swarm_assign')
+    await assert.rejects(assign.execute({ title: 't', no_repo_reason: 'probe only, no files written',
+      workers: [{ name: 'a', brief: 'do a thing', cwd: outside }] }, h.exec), /outside any git repository/)
+  } finally {
+    rmSync(outside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+// ② reflog 里出现 reset / amend = 有人改写了别人脚下的历史。
+//    真实事故里，一个 worker 的提交被抹掉而作者并不知道。
+test('收队时发现本轮出现过 reset/amend，就必须交代', async () => {
+  const repo = await scratchRepo()
+  try {
+    const h = finishHarness({ workingDirectory: repo.dir })
+    // 板已经建好（posts[0] 早于此刻），再改写历史——正是「轮次进行中有人动历史」的形状
+    spawnSync('git', ['commit', '--amend', '-m', 'reworded'], { cwd: repo.dir, encoding: 'utf8' })
+    await assert.rejects(h.tool.execute({ summary: 'done', seam_skip_reason: 'single module, no shared interface' }, h.exec),
+      /rewrote history/)
+    // 交代之后放行，理由写进 finish 事实
+    await h.tool.execute({ summary: 'done', seam_skip_reason: 'single module, no shared interface',
+      rewrite_reason: 'the amend was mine and deliberate, done before any worker touched the tree' }, h.exec)
+    assert.equal(h.closed.length, 1)
+    assert.match(h.closed[0].posts.at(-1).fact.rewriteReason, /the amend was mine/)
+  } finally {
+    await repo.dispose()
   }
 })
