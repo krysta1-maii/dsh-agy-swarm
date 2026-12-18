@@ -2137,14 +2137,17 @@ test('settings navigation restores dirty drafts and async config cannot overwrit
 
   ui.button('action.reset').props.onClick(); ui.render()
   assert.equal(ui.autoSwitch().props.checked, false)
-  assert.ok(ui.text(ui.tree).includes('state.clean'))
+  // 干净态不渲染保存条：重置后 state.clean 文案与保存按钮都不该在树里。
+  assert.ok(!ui.text(ui.tree).includes('state.clean'))
+  assert.equal(ui.findAll(ui.tree, node => node.type?.name === 'Button' && ui.text(node) === 'action.save').length, 0)
   ui.unmount(); ui.render(); await ui.flush()
   assert.equal(ui.autoSwitch().props.checked, true, 'a confirmed reset clears the store, so the next open uses Host config')
   assert.ok(!ui.text(ui.tree).includes('state.restored'))
 
   ui.autoSwitch().props.onChange(false); ui.render()
   await ui.button('action.save').props.onClick(); ui.render()
-  assert.ok(ui.text(ui.tree).includes('state.clean'))
+  assert.ok(!ui.text(ui.tree).includes('state.clean'))
+  assert.equal(ui.findAll(ui.tree, node => node.type?.name === 'Button' && ui.text(node) === 'action.save').length, 0)
   ui.unmount(); servedAutoAssign = true; ui.render(); await ui.flush()
   assert.equal(ui.autoSwitch().props.checked, true)
   assert.ok(!ui.text(ui.tree).includes('state.restored'), 'a fully successful save leaves no dirty draft to restore')
@@ -2272,9 +2275,10 @@ test('narrow settings routes use one column and pending saves expose aria-busy',
     assert.equal(button.type(button.props).props['aria-busy'], true)
   }
   resolveSave(); await saving; ui.render()
+  // 保存成功后回到干净态，保存条整个被移除，所以不再有 action.save 按钮。
+  // aria-busy 的「进行中」证据在上面 busyButtons 那一段；条被移除后没有 idle 按钮可查。
   const idleButtons = ui.findAll(ui.tree, node => node.type?.name === 'Button' && ui.text(node) === 'action.save')
-  assert.ok(idleButtons.length > 0)
-  for (const button of idleButtons) assert.equal(button.type(button.props).props['aria-busy'], undefined)
+  assert.equal(idleButtons.length, 0)
   ui.unmount()
 })
 

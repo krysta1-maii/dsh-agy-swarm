@@ -209,26 +209,31 @@ test('real Edge renders populated settings without document overflow', {
   assert.ok(result.metrics.settings.form, JSON.stringify({ bodyText: result.metrics.bodyText, previewError: result.metrics.previewError, remoteEvents: result.metrics.remoteEvents }));
   assert.equal(result.metrics.document.horizontalOverflow, false);
   assert.equal(result.metrics.settings.headerActions, 0);
-  assert.equal(result.metrics.settings.savebarActions, 1);
-  assert.equal(result.metrics.settings.settingsPaddingBottom, '88px');
+  // 干净态不渲染保存条：没有可保存的东西就不占位挡内容。padding-bottom 归零，
+  // 让脏态的 sticky 保存条在滚到文档底时仍能贴住视口底（原先 88px 会把条顶离视口底）。
+  assert.equal(result.metrics.settings.savebar, null);
+  assert.equal(result.metrics.settings.savebarActions, 0);
+  assert.equal(result.metrics.settings.settingsPaddingBottom, '0px');
 });
 
 test('real Edge bottom capture keeps the narrow sticky savebar in view', {
   skip: process.env.SWARM_PREVIEW_BROWSER_TEST === '1' ? false : 'Set SWARM_PREVIEW_BROWSER_TEST=1 to run real Edge checks.',
   timeout: 30000,
 }, async () => {
+  // 干净态不再渲染保存条，所以先 focus:'save' 致脏，再滚到文档底验证它贴住视口底。
   const result = await capturePreview({
     html: await browserHtml(), viewport: { width: 560, height: 720 }, page: 'settings',
-    scroll: 'bottom', edgePath: findEdge(),
+    focus: 'save', scroll: 'bottom', edgePath: findEdge(),
   });
   const { savebar, savebarPosition, savebarBottom, settingsPaddingBottom } = result.metrics.settings;
   assert.equal(savebarPosition, 'sticky');
   // 0.9.39 起保存条改成贴底通栏（P0-4：原先浮起 8px + 16px 圆角，浮在内容上会把卡片切断）。
   // 断言从 '8px' 改为 '0px' 是跟随刻意变更的行为，不是放宽检查。
   assert.equal(savebarBottom, '0px');
-  assert.equal(settingsPaddingBottom, '140px');
+  // padding-bottom 归零后，滚到文档底时条不再被顶离视口底（原先 140px 会留出 87px 空白）。
+  assert.equal(settingsPaddingBottom, '0px');
   assert.equal(result.metrics.document.horizontalOverflow, false);
-  assert.ok(savebar.y >= 0 && savebar.y + savebar.height <= 720);
+  assert.equal(savebar.y + savebar.height, 720);
 });
 
 test('real Edge options loading does not block the resolved config form', {
@@ -1348,11 +1353,15 @@ test('real Edge creates, saves and reopens an inherited team with no Provider se
           stored = normalizeConfig(config);
           assert.equal(stored.rules.length, 1);
           assert.ok(stored.rules[0].workers.every(worker => !worker.provider && !worker.model && !worker.reasoningEffort));
+          // 保存条在保存成功后被移除，焦点必须交还给「已保存」状态而不是退回 BODY。
+          await evaluate("new Promise(resolve => setTimeout(resolve, 200))");
+          assert.equal(await evaluate("document.activeElement?.className"), "agy-status");
         }
         await waitUntil("document.querySelectorAll('.agy-rule .agy-worker-model').length === 3");
         assert.equal(await evaluate("[...document.querySelectorAll('.agy-rule .agy-worker-model')].every(node => node.textContent.includes('继承协调者模型'))"), true);
         assert.equal(await evaluate("window.__remoteEvents.some(event => ['models', 'modelInfo'].includes(event.name))"), false);
-        await waitUntil(save + '.disabled');
+        // 干净态不渲染保存条：保存后、以及重新打开时，条都不该在。
+        await waitUntil("!document.querySelector('.agy-savebar')");
       },
     });
     assert.equal(result.metrics.previewError, '');
