@@ -223,7 +223,9 @@ test('real Edge bottom capture keeps the narrow sticky savebar in view', {
   });
   const { savebar, savebarPosition, savebarBottom, settingsPaddingBottom } = result.metrics.settings;
   assert.equal(savebarPosition, 'sticky');
-  assert.equal(savebarBottom, '8px');
+  // 0.9.39 起保存条改成贴底通栏（P0-4：原先浮起 8px + 16px 圆角，浮在内容上会把卡片切断）。
+  // 断言从 '8px' 改为 '0px' 是跟随刻意变更的行为，不是放宽检查。
+  assert.equal(savebarBottom, '0px');
   assert.equal(settingsPaddingBottom, '140px');
   assert.equal(result.metrics.document.horizontalOverflow, false);
   assert.ok(savebar.y >= 0 && savebar.y + savebar.height <= 720);
