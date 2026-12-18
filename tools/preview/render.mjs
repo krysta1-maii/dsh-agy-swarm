@@ -37,15 +37,22 @@ No DSH host, server, puppeteer, or playwright is required. Temporary browser fil
 export function parseArgs(argv) {
   const options = {
     page: 'settings', viewport: { width: 800, height: 800 }, mode: 'normal', timeoutMs: 15000,
-    tab: 'overview', focus: 'none', locale: 'zh', scroll: 'auto', layout: 'internal',
+    tab: 'overview', focus: 'none', locale: 'zh', scroll: 'auto', layout: 'internal', side: false,
+    panel: 0,
   };
-  const valueFlags = new Set(['page', 'viewport', 'out', 'mode', 'timeout-ms', 'tab', 'focus', 'locale', 'scroll', 'layout', 'metrics', 'deps', 'edge']);
+  const valueFlags = new Set(['page', 'viewport', 'out', 'mode', 'timeout-ms', 'tab', 'focus', 'locale', 'scroll', 'layout', 'metrics', 'deps', 'edge', 'panel']);
+  const booleanFlags = new Set(['side']);
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === '-h' || argument === '--help') return { help: true };
     if (!argument.startsWith('--')) throw new Error(`Unexpected argument: ${argument}`);
     const equal = argument.indexOf('=');
     const flag = equal === -1 ? argument.slice(2) : argument.slice(2, equal);
+    if (booleanFlags.has(flag)) {
+      // 开关型参数：--side 或 --side=false，不吃掉后面的值。
+      options[flag] = equal === -1 ? true : argument.slice(equal + 1) !== 'false';
+      continue;
+    }
     if (!valueFlags.has(flag)) throw new Error(`Unknown option: --${flag}`);
     const value = equal === -1 ? argv[++index] : argument.slice(equal + 1);
     if (!value || value.startsWith('--')) throw new Error(`Option --${flag} requires a value.`);
@@ -56,6 +63,12 @@ export function parseArgs(argv) {
       const height = Number(match[2]);
       if (width < 320 || width > 4096 || height < 240 || height > 4096) throw new Error('Viewport dimensions must be between 320x240 and 4096x4096.');
       options.viewport = { width, height };
+    } else if (flag === 'panel') {
+      // 侧栏宽度（CSS px）。配合 --side 使用：视口保持真实窗口宽度、面板固定宽度，
+      // 这样 @media (max-width:700px) 不会因为「视口=面板宽」而误触发——真机是 1282 窗口里 600 面板。
+      const px = Number(value);
+      if (!Number.isInteger(px) || px < 320 || px > 4096) throw new Error('--panel must be an integer from 320 to 4096.');
+      options.panel = px;
     } else if (flag === 'timeout-ms') {
       options.timeoutMs = Number(value);
       if (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 50 || options.timeoutMs > 60000) throw new Error('--timeout-ms must be an integer from 50 to 60000.');
@@ -75,6 +88,8 @@ export function parseArgs(argv) {
   if (options.scroll === 'latest' && options.tab !== 'messages') throw new Error('--scroll latest is only applicable to the messages tab.');
   if (!['internal', 'page'].includes(options.layout)) throw new Error('--layout must be internal or page.');
   if (options.layout === 'page' && options.page !== 'session') throw new Error('--layout page is only applicable to the session page.');
+  if (options.side && options.page !== 'session') throw new Error('--side is only applicable to the session page.');
+  if (options.panel && !options.side) throw new Error('--panel requires --side.');
   if (!['zh', 'en'].includes(options.locale)) throw new Error('--locale must be zh or en.');
   if (!options.help && !options.out) throw new Error('--out <file.png> is required.');
   if (options.out && extname(options.out).toLowerCase() !== '.png') throw new Error('--out must end in .png.');
@@ -99,6 +114,8 @@ export async function main(argv = process.argv.slice(2)) {
   const html = buildPreviewHtml({
     clientSource: instrumented.source, reactSource, reactDomSource, data,
     page: options.page, locale: options.locale, mode: options.mode, timeoutMs: options.timeoutMs, constrainSession: options.layout !== 'page',
+    sidePanel: options.side,
+    panelWidth: options.panel,
   });
   const result = await capturePreview({
     html, viewport: options.viewport, page: options.page, tab: options.tab,
@@ -116,6 +133,8 @@ export async function main(argv = process.argv.slice(2)) {
     locale: options.locale,
     scroll: options.scroll,
     layout: options.layout,
+    side: options.side,
+    panel: options.panel,
     viewport: options.viewport,
     out,
     screenshotBytes: result.png.length,

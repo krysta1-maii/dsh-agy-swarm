@@ -100,14 +100,14 @@ function serialize(value) {
   return JSON.stringify(value).replaceAll('<', '\\u003c');
 }
 
-export function buildPreviewHtml({ clientSource, reactSource, reactDomSource, data, page, locale, mode, timeoutMs, constrainSession = true, sidePanel = false }) {
+export function buildPreviewHtml({ clientSource, reactSource, reactDomSource, data, page, locale, mode, timeoutMs, constrainSession = true, sidePanel = false, panelWidth = 0 }) {
   return `<!doctype html>
 <html lang="${locale === 'en' ? 'en' : 'zh-CN'}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Whale Pod preview: ${page} / ${mode}</title>
-<style>${themeCss}${sidePanel ? sidePanelCss : constrainSession ? constrainedSessionCss : pageSessionCss}</style>
+<style>${themeCss}${sidePanel ? sidePanelCss + (panelWidth > 0 ? `body.preview-side-panel .tabBody{width:${panelWidth}px;flex:0 0 ${panelWidth}px;max-width:100%;margin-left:auto}` : '') : constrainSession ? constrainedSessionCss : pageSessionCss}</style>
 </head>
 <body class="${page === 'session' ? 'preview-session' : 'preview-settings'}${page === 'session' && !constrainSession && !sidePanel ? ' preview-page' : ''}${page === 'session' && sidePanel ? ' preview-side-panel' : ''}">
 <div id="app"></div>
