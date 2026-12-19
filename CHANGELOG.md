@@ -2,6 +2,15 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.45 · 2026-12-19 · 正式版
+
+**头像本身已经是圆的，但外面那圈蓝框还是圆角方框。**
+
+- 那圈是 `.agy-hex-node.coordinator .agy-hex-avatar` 的 `box-shadow`，而 `box-shadow` 跟着 `border-radius` 走——`border-radius` 在 SVG `<foreignObject>` 里正是 0.9.43 实测到的那条退化路径。
+- 第一版改用「绝对定位伪元素 + `clip-path`」画圆环，预览里是对的，但 `inset:-4px` 把包裹层撑出 4px 横向溢出，**420px 窄栏那条真实 Edge 用例直接挂掉**（`agy-hex-avatars` 78 > 74）。这是我引入的回归，已放弃该方案。
+- 最终改为在 `HoneycombNode` 里按每个头像的位置渲染**原生 SVG `<circle class="agy-hex-ring">`**，放在 `foreignObject` 外、与节点圆同级：原生 SVG 圆不走那条退化路径，也不占 HTML 布局。半径 = `avatars.size / 2 + 3`；协调者常亮，hover / focus-visible 时其余节点点亮。
+- 验证：`npm test` **429 项 400 通过 / 0 失败 / 29 跳过**；真 Edge 全开（`SWARM_PREVIEW_BROWSER_TEST=1`）**429 项全部通过 / 0 失败 / 0 跳过**（420px 溢出用例恢复通过）；`npm run release:check` 三道全过。预览渲染确认圆环为正圆。**真机效果需重启 DSH 后确认。**
+
 ## 0.9.44 · 2026-12-19 · 正式版
 
 **选中节点时那个罩住「节点+标签」的矩形焦点框。**
