@@ -2,6 +2,15 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.44 · 2026-12-19 · 正式版
+
+**选中节点时那个罩住「节点+标签」的矩形焦点框。**
+
+- 节点是圆的，但选中时会出现一个罩住节点 + 标签的直角矩形。根因：图节点是带 `tabindex` 的 SVG `<g>`，`.agy-swarm [tabindex]:focus-visible{outline:2px solid …}`（特异性 0,3,0）会给它画外接盒矩形，压过了 `.agy-graph-node{outline:none}`（0,1,0）。
+- 补一条 `.agy-swarm .agy-graph-node[tabindex]:focus-visible{outline:none}`（0,4,0）关掉矩形框，焦点指示交给已有的 `.agy-graph-node:focus-visible .agy-hex-avatar` 圆环。
+- 预览夹具实测（聚焦后）：`activeElement` 是节点、`matches(':focus-visible')` 为 true、`outlineStyle` 为 `none`、包裹层 `box-shadow` 变为 `0 0 0 3px` 且 `border-radius` 为 `50%`。
+- 验证：`npm test` **429 项 400 通过 / 0 失败 / 29 跳过**；真 Edge 全开（`SWARM_PREVIEW_BROWSER_TEST=1`）**429 项全部通过 / 0 失败 / 0 跳过**；`npm run release:check` 三道全过。
+
 ## 0.9.43 · 2026-12-19 · 正式版
 
 **图节点头像在真机上不是正圆——`<foreignObject>` 里的圆角裁剪退化了。**
