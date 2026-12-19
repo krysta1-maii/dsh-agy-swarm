@@ -112,7 +112,9 @@ test('会话页改成宿主滚动 + 吸顶页签，面板自己不再是滚动�
   assert.match(source, /const budget = rows > 1 \? 0\.78 : columns > 1 \? 0\.56 : 0\.7;/);
   assert.match(source, /\.agy-hex-avatars \.agy-avatar\{[^}]*border-radius:50%/);
   assert.match(source, /\.agy-hex-label\{[^}]*padding-top:8px/);
-  assert.match(source, /buildHoneycomb\(board, position, \{ compact, box: fullscreen \? canvasBox : null \}\)/);
+  // 面板与全屏共用同一套「按宽度选列、节点取能放下且可读的最大直径」的网格：
+  // box 不再只在全屏时传，否则 600px 面板会走 compact 单列、7 个节点竖排成 3000px。
+  assert.match(source, /buildHoneycomb\(board, position, \{ compact, box: canvasBox \}\)/);
 });
 
 test('所有跟踪文件无旧中文产品名残留，命令和工具标识未被文案替换破坏', async () => {
