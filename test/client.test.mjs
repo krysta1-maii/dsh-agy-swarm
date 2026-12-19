@@ -2040,8 +2040,9 @@ test('settings access controls save exact entries and keep Host validation error
   }
   const ui = createSettingsHarness(remote)
   ui.render(); await ui.flush()
-  const blocked = ui.findAll(ui.tree, node => node.type?.name === 'Field' && node.props?.path === 'blockedModels')[0].props.children[0]
-  blocked.props.onChange({ target: { value: 'other/moma/kimi-k3.1-pro' } })
+  // 黑名单不再是 Field + textarea，而是 BlockedModelPicker 直接管理条目数组。
+  const blocked = ui.findAll(ui.tree, node => node.type?.name === 'BlockedModelPicker')[0]
+  blocked.props.onChange(['other/moma/kimi-k3.1-pro'])
   const maximum = ui.findAll(ui.tree, node => node.type?.name === 'Field' && node.props?.path === 'maxWorkersPerRound')[0].props.children[0]
   maximum.props.onChange({ target: { value: '12', valueAsNumber: 12 } })
   ui.render()
