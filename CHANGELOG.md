@@ -2,6 +2,16 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.43 · 2026-12-19 · 正式版
+
+**图节点头像在真机上不是正圆——`<foreignObject>` 里的圆角裁剪退化了。**
+
+- 0.9.42 把头像统一成 `border-radius:50%` 之后，成员卡头像确实是正圆，但**图节点头像在真机上仍是圆角方框**。根因：图节点的头像渲染在 SVG `<foreignObject>` 里，真机 Electron 的 Chromium 对 `foreignObject` 内的 `border-radius` + `overflow:hidden` 圆角裁剪走了退化路径，渲染成圆角矩形；预览夹具用 Edge，同一份代码渲染成完美正圆。
+- 判别依据（都在真机实测）：成员卡头像（普通 HTML）12 倍放大是正圆；图节点头像（`foreignObject` 内）6 倍放大是圆角方框，四边平、圆角约占边长 25%；真机工具条容器有圆角，说明 CSS 确实是 0.9.42，不是旧包。
+- 改法：给 `.agy-avatar` / `.agy-hex-avatars .agy-avatar` / `.agy-avatar-user,.agy-avatar-monitor` 加 `clip-path:circle(50% at 50% 50%)`——与 `border-radius`+`overflow` 是两条不同的合成路径，`border-radius` 保留作兜底。
+- 副作用：头像自身的 2px `box-shadow` 白边会被 `clip-path` 一并裁掉（浅色底上几乎不可见）。
+- 验证：`npm test` **429 项 400 通过 / 0 失败 / 29 跳过**；真 Edge 全开（`SWARM_PREVIEW_BROWSER_TEST=1`）**429 项全部通过 / 0 失败 / 0 跳过**；预览夹具 16 方向射线探针实测 72/72 正圆。**真机效果需重启 DSH 后确认**——预览夹具无法复现 `foreignObject` 的退化行为。
+
 ## 0.9.42 · 2026-12-19 · 正式版
 
 **阶段 2：关系图首屏只落进一两个节点、6 处被 token 迁移弄丢的圆角、头像三种形状并存。**
