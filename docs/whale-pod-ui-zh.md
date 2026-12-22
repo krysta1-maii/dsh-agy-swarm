@@ -13,7 +13,7 @@
 
 `lib/avatar.js` 导出 `avatarSvg(seed, opts)` 与 `avatarSeedOf(name)`；`lib/client.js` 内嵌同一纯函数实现供浏览器 ModuleLoader 使用。头像由 24×24 内联 SVG `<rect>` 网格构成，使用 `shape-rendering="crispEdges"`，无新增图片或运行时依赖。
 
-协调者固定 0 号（皇冠、发带和深紫底），其他名字经 FNV-1a 哈希稳定映射到蓝、青、粉、黄、绿、紫六种成员变体。成员目录、讨论板、工作线与关系图共用该组件；已退出成员使用灰度和虚线边。配色通过 `--agy-avatar-*` CSS 变量注入，可缩放到 24/32/48px。
+协调者跟随主会话当前模型选角色——`src/board.js` 用 `root.model.current()` 把该模型写进协调者的 `route`；认不出模型时才兜底到 0 号（皇冠、发带和深紫底）。其他名字经 FNV-1a 哈希稳定映射到十个成员变体。成员目录、讨论板、工作线与关系图共用该组件；已退出成员使用灰度和虚线边。配色通过 `--agy-avatar-*` CSS 变量注入，可缩放到 24/32/48px。
 
 ## 验证
 

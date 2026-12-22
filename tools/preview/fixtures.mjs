@@ -134,7 +134,7 @@ export function createBoard() {
       { no: 5, from: 'coordinator', to: ['quality-reviewer'], kind: 'brief', text: '[task] 独立运行测试与浏览器截图。', at: '2026-12-08T08:14:00.000Z' },
       { no: 6, from: 'coordinator', to: ['docs-publisher'], kind: 'brief', text: '[task] 编写中文结构、头像和验证说明。', at: '2026-12-08T08:15:00.000Z' },
       { no: 7, from: 'ui-designer', to: ['coordinator'], kind: 'report', text: '[done] 信息架构已交付\n> 白底卡片与浅米色页面底色\n页签使用 `aria-selected` 标识当前页。', at: '2026-12-08T08:16:00.000Z' },
-      { no: 8, from: 'ui-implementer', to: ['coordinator'], kind: 'report', text: '[done] 角色立绘头像已接入\n• 协调者固定 0 号\n• 成员按名称稳定哈希', at: '2026-12-08T08:17:00.000Z' },
+      { no: 8, from: 'ui-implementer', to: ['coordinator'], kind: 'report', text: '[done] 角色立绘头像已接入\n• 协调者跟随主会话模型\n• 成员按名称稳定哈希', at: '2026-12-08T08:17:00.000Z' },
       { no: 9, from: 'api-builder', to: ['coordinator'], kind: 'report', text: '[done] 十二个 Remote endpoint 描述符保持不变。', at: '2026-12-08T08:18:00.000Z' },
       { no: 10, from: 'coordinator', to: ['ui-designer'], kind: 'review', text: '[pass] 三档宽度布局检查通过。', at: '2026-12-08T08:19:00.000Z' },
       { no: 11, from: 'coordinator', to: ['ui-implementer'], kind: 'review', text: '[pass] 头像、消息卡片与定位检查通过。', at: '2026-12-08T08:20:00.000Z' },

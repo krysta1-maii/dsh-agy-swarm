@@ -42,7 +42,7 @@
 
 | # | key | 角色 | 源文件 | 落盘字节 | 兜底调色板 |
 |---|---|---|---|---|---|
-| 0 | `deepseek` | DeepSeek 鲸鱼娘（协调者，固定 0 号） | `DeepSeek.png` | 14,152 | 0 号：白金发 + 金冠 |
+| 0 | `deepseek` | DeepSeek 鲸鱼娘（协调者无模型时的兜底） | `DeepSeek.png` | 14,152 | 0 号：白金发 + 金冠 |
 | 1 | `astra` | Astra | `Astra.png` | 14,796 | 绿 |
 | 2 | `fable` | Fable | `Fable.png` | 12,184 | 粉 |
 | 3 | `glm` | GLM | `GLM.png` | 15,588 | 紫 |
@@ -131,7 +131,7 @@ curl -sSL -H "Accept: application/vnd.github.raw" \
               preserveAspectRatio="xMidYMid slice"/></g>
   </svg>
   ```
-- **协调者固定 0 号**（DeepSeek 鲸鱼娘）：`avatarSeedOf('coordinator') === 0`，`opts.coordinator` 也强制 0 号。
+- **协调者跟随主会话模型**：`src/board.js` 的 `openBoard` 用 `root.model.current()` 把主会话当前模型写进协调者的 `route`，头像就按它选角色；只有认不出模型（或没有模型）时才兜底到 0 号（DeepSeek 鲸鱼娘），此时 `avatarSeedOf('coordinator') === 0`、`opts.coordinator` 也指向 0 号。
 - **成员 1..10**：名字做 FNV-1a 哈希后取模，稳定且跨会话一致（`ui`/`api` 这类同名 worker 永远同一个头像）。
 - **退出成员**：`is-exited` 类 + 每变体独立的 `feColorMatrix saturate(0)` 滤镜 + 一圈虚线；
   与 `lib/client.js` 里的 `.agy-avatar.is-exited{filter:grayscale(1)}` 叠加也不会出问题（灰度是幂等的）。

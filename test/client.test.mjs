@@ -1742,7 +1742,7 @@ test('structural avatars stay special and route-less members inherit the coordin
   assert.ok(source.includes('agy-avatar-user'), 'the neutral avatar has its own class')
   assert.ok(source.includes("'avatar.inherited': \`继承协调者模型（{model}）\`"))
   assert.ok(source.includes("'avatar.inherited': \`Inherits coordinator model ({model})\`"))
-  // 传名字而不是预先算好的数字种子：数字会跳过模型映射（0.8.10 的真实缺陷）。
+  // 协调者无模型时传 0 号兜底；模型匹配在 normalizeSeed 里优先于数字种子（0.8.10 的真实缺陷）。
   assert.ok(source.includes('const seed = coordinator ? 0 : name'), 'Avatar must pass the raw name so model mapping runs')
   assert.ok(source.includes('h(Avatar, { name: role?.label || worker.name, role: \`worker\`, small: true, model: worker.model })'),
     'settings worker rows preview the avatar of the selected model')
@@ -1786,7 +1786,11 @@ test('structural avatars stay special and route-less members inherit the coordin
   assert.equal(user.props.dangerouslySetInnerHTML.__html, userAvatarSvg(32))
   assert.equal(user.props.title, 'avatar.user')
   const coordinator = ui.render(ui.components.Avatar, { name: 'coordinator', role: 'coordinator', model: coordinatorModel, inherited: true }, true)
-  assert.equal(coordinator.props.dangerouslySetInnerHTML.__html, avatarSvg(0, { coordinator: true, size: 48, model: coordinatorModel }))
+  const coordinatorHtml = coordinator.props.dangerouslySetInnerHTML.__html
+  assert.equal(coordinatorHtml, avatarSvg('any-other-member', { model: coordinatorModel, size: 48 }),
+    'a coordinator running kimi must render the kimi character')
+  assert.notEqual(coordinatorHtml, avatarSvg(0, { size: 48 }),
+    'regression: the coordinator used to be pinned to variant 0 (DeepSeek) whatever the session model was')
 })
 
 test('an open confirmation belongs to its round, and the first round after an empty projection sends its ID', async () => {

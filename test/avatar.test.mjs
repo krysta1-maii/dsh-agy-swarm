@@ -170,15 +170,23 @@ test('模型决定角色：同一模型总得到同一头像，且不受成员�
     assert.equal(first, second, `${model}: two members on the same model share one character`);
     assert.equal(first, avatarSvg(expected, { size: 32 }), `${model}: resolves to the ${key} character`);
   }
-  // 协调者仍固定 0 号，即使它跑在别的模型上。
-  assert.equal(avatarSvg('coordinator', { coordinator: true, model: 'claude-opus-4-1', size: 32 }), avatarSvg(0, { size: 32 }));
+  // 协调者跟随主会话模型：它跑在哪个模型上就用哪个角色（曾经的 bug 是硬压成 0 号 DeepSeek）。
+  const coordinatorKimi = avatarSvg('coordinator', { coordinator: true, model: 'moma/kimi-k3.1-pro', size: 32 });
+  assert.equal(coordinatorKimi, avatarSvg('any-other-member', { model: 'moma/kimi-k3.1-pro', size: 32 }),
+    '协调者和普通成员跑同一个模型时必须是同一个角色');
+  assert.notEqual(coordinatorKimi, avatarSvg(0, { size: 32 }), '主会话是 kimi 时协调者不能还是 DeepSeek');
+  // minimax 只通过模型匹配命中（不在名字哈希的 1..10 里），协调者也要能选到它。
+  assert.equal(avatarSvg('coordinator', { coordinator: true, model: 'moma/minimax-m4', size: 32 }),
+    avatarSvg('any-other-member', { model: 'moma/minimax-m4', size: 32 }));
+  // 认不出模型时才兜底 0 号。
+  assert.equal(avatarSvg('coordinator', { coordinator: true, model: 'unknown-model-1', size: 32 }), avatarSvg(0, { size: 32 }));
   // 认不出的模型退回按名字哈希，保持稳定。
   assert.equal(avatarSvg('worker-alpha', { model: 'unknown-model-1', size: 32 }), avatarSvg(avatarSeedOf('worker-alpha'), { size: 32 }));
   // 词元匹配：避免 sol/gpt 这类短词在长 id 里误命中。
   assert.equal(avatarSvg('worker-alpha', { model: 'solution-9', size: 32 }), avatarSvg(avatarSeedOf('worker-alpha'), { size: 32 }));
 })
 
-test('协调者唯一：名字、种子、coordinator 选项都落到同一个 SVG', () => {
+test('无模型时协调者落到 0 号：名字、种子、coordinator 选项都指向同一个 SVG', () => {
   assert.equal(avatarSvg('ui', { coordinator: true }), avatarSvg(0));
   assert.equal(avatarSvg('coordinator'), avatarSvg(0));
   // 数字种子按变体数循环取模，负数与超界值都能落回 0..10

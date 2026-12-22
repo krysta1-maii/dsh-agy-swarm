@@ -144,7 +144,7 @@ function buildHtml() {
   <div class="bgwrap">${table('dark')}</div>
   ${table('light')}
   <div class="legend">
-    <span class="swatch">协调者固定 0 号（DeepSeek 鲸鱼娘），其余 10 位成员按名字 FNV-1a 映射</span>
+    <span class="swatch">协调者跟随主会话模型（认不出模型时兜底 0 号 DeepSeek 鲸鱼娘），其余 10 位成员按名字 FNV-1a 映射</span>
     <span>示例名字 → 变体号：${names.map((name, index) => `${name}=${sampleSeeds[index]}`).join('，')}</span>
   </div>
 </body></html>`;
