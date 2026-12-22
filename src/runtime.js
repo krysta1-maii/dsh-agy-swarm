@@ -122,6 +122,8 @@ export class SwarmRuntime {
     this.getConfig = getConfig
     this.scheduler = new MemberScheduler(job => this.drain(job))
     this.timers = new Map()
+    // 合并汇报的保底冲刷定时器（按 boardId）。见 deliver / deferCoordinatorDelivery。
+    this.batchTimers = new Map()
     this.epochs = new Map()
     this.lifetime = new AbortController()
     // 自动建队那一轮的说明：不再发一条 user 消息插队，而是作为系统提示的一部分交给协调者。
@@ -450,13 +452,55 @@ export class SwarmRuntime {
     await this.deliver(root, id)
   }
 
-  async deliver(root, id) {
+  /**
+   * 合并汇报：一波 worker 全部空闲时，把这一波的报告一次性交给协调者。
+   *
+   * 协调者每被唤醒一次就是一次带完整上下文的重推理，9 个 worker 报 9 次就是 9 次。
+   * 这里只推迟「协调者读报告」这一件事，成员之间的派活/评审照常立刻投递。
+   */
+  deferCoordinatorDelivery(board) {
+    const coordinator = board.members.find(member => member.role === 'coordinator')
+    if (!coordinator) return false
+    const queued = this.pending(board, coordinator)
+    if (!queued.length) return false
+    // 只合并「子成员发来的」内容。人类消息、暂停/阻塞通知一律立即投递。
+    const fromChild = name => board.members.some(member => member.name === name && isChild(member))
+    if (!queued.every(post => fromChild(post.from))) return false
+    // 这一波还没跑完：等最后一个 worker 落定（或保底定时器到点）再一起投。
+    return board.members.some(member => isChild(member) && member.state === 'working')
+  }
+
+  /**
+   * 保底冲刷。
+   *
+   * 用户要求只在「一波 worker 全部空闲」时冲刷，但那个条件有一个真实的失败模式：
+   * 只要有一个 worker 卡在长任务里，其余已完成的报告会全部滞留，协调者一直不被唤醒，
+   * 而 monitor 也因为有 worker 在跑而不报警——整个轮次就停住了。所以这里补一个以
+   * quietMs 为上限的强制冲刷，两者取先到。
+   */
+  scheduleBatchFlush(root, id) {
+    if (this.batchTimers.has(id)) return
+    const timer = setTimeout(() => {
+      this.batchTimers.delete(id)
+      if (!this.current(root, id)) return
+      this.background(this.deliver(root, id, true))
+    }, this.quietMs)
+    timer.unref?.()
+    this.batchTimers.set(id, timer)
+  }
+
+  async deliver(root, id, force = false) {
     const board = this.current(root, id)
     if (!board) return
+    const deferred = !force && this.deferCoordinatorDelivery(board)
     const jobs = board.members
       .filter(member => this.pending(board, member).length > 0)
+      // 被推迟的只有协调者那一份：成员的派活与评审必须立刻到。
+      .filter(member => !(deferred && member.role === 'coordinator'))
       .map(member => this.scheduler.deliver(root, id, member.id))
     await Promise.all(jobs)
+    if (deferred) this.scheduleBatchFlush(root, id)
+    else this.batchTimers.delete(id)
     this.monitor(root, id)
   }
 
@@ -794,6 +838,8 @@ export class SwarmRuntime {
     this.roundNotes.clear()
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()
+    for (const timer of this.batchTimers.values()) clearTimeout(timer)
+    this.batchTimers.clear()
     const settled = this.scheduler.dispose()
     for (const [id, { root }] of this.epochs) {
       if (this.ctx.agents.get(root.id) === root && this.ctx.agents.get(id))

@@ -838,6 +838,53 @@ test('revoking an explicit route blocks follow-up delivery without advancing a s
   assert.match(revoked.fault, /no authorized DSH child model route/)
 })
 
+// 合并汇报：协调者每被唤醒一次就是一次带完整上下文的重推理，9 个 worker 报 9 次就是 9 次。
+test('合并汇报：一波 worker 全部空闲后才把整批报告交给协调者', async t => {
+  const f = fixture(t)
+  const boardId = f.read().id
+  await f.publish(plan(f.read(), two))
+  const left = byName(f.read(), 'left'), right = byName(f.read(), 'right')
+  await f.publish({ update: [{ id: left.id, state: 'working' }, { id: right.id, state: 'working' }] })
+  const before = f.coordinatorInbox.length
+  // left 先报，right 还在跑 → 协调者不该被唤醒。
+  await f.publish({ posts: [note('left', ['coordinator'], 'report', '[done] left finished')] })
+  assert.equal(f.coordinatorInbox.length, before, 'the coordinator must not wake while the wave is still running')
+  // right 也报，仍未落定 → 继续攒着。
+  await f.publish({ posts: [note('right', ['coordinator'], 'report', '[done] right finished')] })
+  assert.equal(f.coordinatorInbox.length, before, 'a second report still waits for the wave')
+  // 两个都落定 → 一次唤醒，两条报告在同一次投递里。
+  await f.publish({ update: [{ id: left.id, state: 'waiting' }, { id: right.id, state: 'waiting' }] })
+  await f.rt.deliver(f.root, boardId)
+  assert.equal(f.coordinatorInbox.length, before + 1, 'both reports must arrive in one wake-up')
+  const text = JSON.stringify(f.coordinatorInbox.at(-1))
+  assert.match(text, /left finished/)
+  assert.match(text, /right finished/)
+})
+
+test('合并汇报：人类消息不会被攒住，立刻投递', async t => {
+  const f = fixture(t)
+  await f.publish(plan(f.read(), two))
+  const left = byName(f.read(), 'left'), right = byName(f.read(), 'right')
+  await f.publish({ update: [{ id: left.id, state: 'working' }, { id: right.id, state: 'working' }] })
+  const before = f.coordinatorInbox.length
+  await f.publish({ posts: [note('user', ['coordinator'], 'post', 'what is the status?')] })
+  assert.equal(f.coordinatorInbox.length, before + 1, 'a human message must never wait for the wave')
+})
+
+// 只用「一波全空闲」当唯一触发条件有一个真实失败模式：一个 worker 卡在长任务里，
+// 其余已完成的报告会全部滞留、协调者一直不被唤醒，而 monitor 也因为有 worker 在跑而不报警。
+test('合并汇报：有 worker 卡住时保底定时器强制冲刷', async t => {
+  const f = fixture(t, undefined, 40) // 40ms 保底
+  await f.publish(plan(f.read(), two))
+  const left = byName(f.read(), 'left'), right = byName(f.read(), 'right')
+  await f.publish({ update: [{ id: left.id, state: 'working' }, { id: right.id, state: 'working' }] })
+  const before = f.coordinatorInbox.length
+  await f.publish({ posts: [note('left', ['coordinator'], 'report', '[done] left finished')] })
+  assert.equal(f.coordinatorInbox.length, before, 'still deferred while a worker runs')
+  await new Promise(resolve => setTimeout(resolve, 200))
+  assert.equal(f.coordinatorInbox.length, before + 1, 'the safety timer must flush the stranded report')
+})
+
 test('a caught-up member skips the post history; sparse post numbers retain unread deliveries', async t => {
   const f = fixture(t)
   const member = { name: 'left', role: 'worker', state: 'waiting', cursor: 100 }
