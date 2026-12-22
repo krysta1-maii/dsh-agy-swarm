@@ -2,6 +2,17 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.46 · 2026-12-22 · 正式版
+
+**协调者头像一直是 DeepSeek，不跟随主会话模型。**
+
+- 协调者的 `route.model` 本来就是主会话当前模型——`src/board.js` 的 `openBoard` 用 `root.model.current()` 写进去。但渲染层有三处把它压成 0 号（DeepSeek 鲸鱼娘）：`avatarSvg` 的 `opts.coordinator ? 0`、`normalizeSeed` 里的 `seed !== 'coordinator'` 例外、以及 `Avatar` 先传数字种子（数字在 `normalizeSeed` 里又先于模型返回）。主会话换成 kimi / minimax 之后，协调者仍是 DeepSeek。
+- 改为**模型优先**：`normalizeSeed` 先认模型再回退数字种子，`avatarSvg` 只在认不出模型时才用 `opts.coordinator` 兜底 0 号。无模型或未知模型时行为与以前一致。
+- 端到端实测（预览夹具，只改 `coordinator.route.model`）：三个模型产出三个不同位图——kimi 的 `href` 长度 21063、deepseek 18895（正是硬编码的 `AVATAR_BITMAPS.deepseek`）、minimax 23431；渲染出来协调者从蓝发鲸鱼娘变成白发 Kimi 角色。
+- 顺带清掉「协调者固定 0 号」的过时说法：`lib/avatar.js` 注释、`docs/avatars-zh.md`（表格 + 说明）、`docs/whale-pod-ui-zh.md`、预览夹具的示例帖文、头像对照表标题。CHANGELOG 的历史条目按惯例不改。
+- 测试：`avatar.test.mjs` 原先把旧行为钉死（协调者带 opus 也必须等于 0 号），改成断言协调者与同模型普通成员同头像、且不等于 0 号，并补 minimax（只能靠模型匹配命中）；`client.test.mjs` 里那条同义反复的断言改成真正的回归守卫。
+- 验证：`npm test` **429 项 400 通过 / 0 失败 / 29 跳过**；真 Edge 全开（`SWARM_PREVIEW_BROWSER_TEST=1`）**429 项全部通过 / 0 失败 / 0 跳过**；`npm run release:check` 三道全过。
+
 ## 0.9.45 · 2026-12-19 · 正式版
 
 **头像本身已经是圆的，但外面那圈蓝框还是圆角方框。**
