@@ -875,6 +875,7 @@ test('合并汇报：人类消息不会被攒住，立刻投递', async t => {
 // 其余已完成的报告会全部滞留、协调者一直不被唤醒，而 monitor 也因为有 worker 在跑而不报警。
 test('合并汇报：有 worker 卡住时保底定时器强制冲刷', async t => {
   const f = fixture(t, undefined, 40) // 40ms 保底
+  f.rt.batchDebounceMs = 10_000 // 防抖拉长，确保这次冲的是保底
   await f.publish(plan(f.read(), two))
   const left = byName(f.read(), 'left'), right = byName(f.read(), 'right')
   await f.publish({ update: [{ id: left.id, state: 'working' }, { id: right.id, state: 'working' }] })
@@ -883,6 +884,45 @@ test('合并汇报：有 worker 卡住时保底定时器强制冲刷', async t =
   assert.equal(f.coordinatorInbox.length, before, 'still deferred while a worker runs')
   await new Promise(resolve => setTimeout(resolve, 200))
   assert.equal(f.coordinatorInbox.length, before + 1, 'the safety timer must flush the stranded report')
+})
+
+// 真机实测：只靠「整波空闲」判断会失手（最后落定的 worker 在投递读到的投影里还是 working），
+// 结果只能等 quietMs 保底，延迟 30 秒。防抖不依赖那个瞬间。
+test('合并汇报：安静下来就冲刷，不等整波空闲', async t => {
+  const f = fixture(t, undefined, 60_000) // 保底 60 秒，确保冲的不是它
+  f.rt.batchDebounceMs = 30
+  await f.publish(plan(f.read(), two))
+  const left = byName(f.read(), 'left'), right = byName(f.read(), 'right')
+  await f.publish({ update: [{ id: left.id, state: 'working' }, { id: right.id, state: 'working' }] })
+  const before = f.coordinatorInbox.length
+  await f.publish({ posts: [note('left', ['coordinator'], 'report', '[done] left finished')] })
+  assert.equal(f.coordinatorInbox.length, before, 'not delivered synchronously')
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.equal(f.coordinatorInbox.length, before + 1, 'the debounce must flush even though a worker still runs')
+  // 另一个 worker 之后才报：这一批已经投过，它单独再投一次。
+  await f.publish({ posts: [note('right', ['coordinator'], 'report', '[done] right finished')] })
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.equal(f.coordinatorInbox.length, before + 2)
+})
+
+// 防抖必须会被新报告重置，否则「持续到来的报告」会被切成很多次投递。
+test('合并汇报：新报告重置防抖窗口', async t => {
+  const f = fixture(t, undefined, 60_000)
+  f.rt.batchDebounceMs = 60
+  await f.publish(plan(f.read(), two))
+  const left = byName(f.read(), 'left'), right = byName(f.read(), 'right')
+  await f.publish({ update: [{ id: left.id, state: 'working' }, { id: right.id, state: 'working' }] })
+  const before = f.coordinatorInbox.length
+  await f.publish({ posts: [note('left', ['coordinator'], 'report', '[done] left finished')] })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  await f.publish({ posts: [note('right', ['coordinator'], 'report', '[done] right finished')] })
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(f.coordinatorInbox.length, before, 'the second report must push the window out')
+  await new Promise(resolve => setTimeout(resolve, 120))
+  assert.equal(f.coordinatorInbox.length, before + 1, 'one flush carries both reports')
+  const text = JSON.stringify(f.coordinatorInbox.at(-1))
+  assert.match(text, /left finished/)
+  assert.match(text, /right finished/)
 })
 
 test('a caught-up member skips the post history; sparse post numbers retain unread deliveries', async t => {

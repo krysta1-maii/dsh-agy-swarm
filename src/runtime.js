@@ -71,6 +71,15 @@ export function guidance(objective, instruction) {
 }
 
 const blocks = text => [{ type: 'text', text }]
+
+/**
+ * 合并汇报的防抖窗口：最后一份报告之后安静这么久就冲刷。
+ *
+ * 只靠「整波空闲」这个状态判断在真机上会失手——最后一个 worker 落定时投递读到的
+ * 投影里它可能还是 working，于是继续等，最后只能靠 quietMs 保底（实测延迟 30 秒）。
+ * 防抖不依赖那个瞬间，5 秒内没有新报告就投。
+ */
+export const DELIVERY_BATCH_DEBOUNCE_MS = 5_000
 const isChild = member => member.role === 'worker' || member.role === 'verifier'
 const sameRoute = (a, b) => a && b && a.provider === b.provider && a.model === b.model
 const sameEffort = (a, b) => (a?.reasoningEffort ?? undefined) === (b?.reasoningEffort ?? undefined)
@@ -124,6 +133,8 @@ export class SwarmRuntime {
     this.timers = new Map()
     // 合并汇报的保底冲刷定时器（按 boardId）。见 deliver / deferCoordinatorDelivery。
     this.batchTimers = new Map()
+    // 测试可以把它调小；默认 5 秒防抖。
+    this.batchDebounceMs = DELIVERY_BATCH_DEBOUNCE_MS
     this.epochs = new Map()
     this.lifetime = new AbortController()
     // 自动建队那一轮的说明：不再发一条 user 消息插队，而是作为系统提示的一部分交给协调者。
@@ -470,23 +481,41 @@ export class SwarmRuntime {
     return board.members.some(member => isChild(member) && member.state === 'working')
   }
 
+  clearBatchFlush(id) {
+    const entry = this.batchTimers.get(id)
+    if (!entry) return
+    clearTimeout(entry.debounce)
+    clearTimeout(entry.cap)
+    this.batchTimers.delete(id)
+  }
+
   /**
-   * 保底冲刷。
+   * 冲刷调度：防抖 + 保底，两者取先到。
    *
-   * 用户要求只在「一波 worker 全部空闲」时冲刷，但那个条件有一个真实的失败模式：
-   * 只要有一个 worker 卡在长任务里，其余已完成的报告会全部滞留，协调者一直不被唤醒，
-   * 而 monitor 也因为有 worker 在跑而不报警——整个轮次就停住了。所以这里补一个以
-   * quietMs 为上限的强制冲刷，两者取先到。
+   * - 防抖 batchDebounceMs（默认 5 秒）：每来一份报告就重置。安静下来就投，
+   *   不依赖「整波空闲」那个会失手的状态判断。
+   * - 保底 quietMs（默认 30 秒，从第一份报告起算、**不**重置）：报告持续到来时
+   *   不能无限推迟；没有它，一个卡住的 worker 会让其余报告永远滞留，而 monitor
+   *   也因为有 worker 在跑而不报警，整轮就停住。
    */
   scheduleBatchFlush(root, id) {
-    if (this.batchTimers.has(id)) return
-    const timer = setTimeout(() => {
-      this.batchTimers.delete(id)
+    const flush = () => {
+      this.clearBatchFlush(id)
       if (!this.current(root, id)) return
       this.background(this.deliver(root, id, true))
-    }, this.quietMs)
-    timer.unref?.()
-    this.batchTimers.set(id, timer)
+    }
+    const existing = this.batchTimers.get(id)
+    if (existing) {
+      clearTimeout(existing.debounce)
+      existing.debounce = setTimeout(flush, this.batchDebounceMs)
+      existing.debounce.unref?.()
+      return
+    }
+    const debounce = setTimeout(flush, this.batchDebounceMs)
+    const cap = setTimeout(flush, this.quietMs)
+    debounce.unref?.()
+    cap.unref?.()
+    this.batchTimers.set(id, { debounce, cap })
   }
 
   async deliver(root, id, force = false) {
@@ -500,7 +529,7 @@ export class SwarmRuntime {
       .map(member => this.scheduler.deliver(root, id, member.id))
     await Promise.all(jobs)
     if (deferred) this.scheduleBatchFlush(root, id)
-    else this.batchTimers.delete(id)
+    else this.clearBatchFlush(id)
     this.monitor(root, id)
   }
 
@@ -838,8 +867,7 @@ export class SwarmRuntime {
     this.roundNotes.clear()
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()
-    for (const timer of this.batchTimers.values()) clearTimeout(timer)
-    this.batchTimers.clear()
+    for (const id of [...this.batchTimers.keys()]) this.clearBatchFlush(id)
     const settled = this.scheduler.dispose()
     for (const [id, { root }] of this.epochs) {
       if (this.ctx.agents.get(root.id) === root && this.ctx.agents.get(id))
