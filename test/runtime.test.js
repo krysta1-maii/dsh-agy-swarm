@@ -417,7 +417,7 @@ test('a quiet swarm receives one monitor alert until work changes', { timeout: 5
   assert.equal(f.starts.length, startsAfterPlan, '提醒本身不启动任何子会话')
 })
 
-test('matching configuration validates routes, auto-plans workers and inherits verifier route', async t => {
+test('matching configuration preflights routes but only proposes the roster, never staffs it', async t => {
   const f = fixture(t, undefined, 60_000, false)
   const config = { autoAssign: true, rules: [
     { id: 'api', name: 'API', enabled: true, match: 'any', keywords: ['api'], workers: [
@@ -429,17 +429,25 @@ test('matching configuration validates routes, auto-plans workers and inherits v
   ] }
   const attachment = { type: 'text', text: 'attached context' }
   const result = await f.rt.startConfigured(f.root, 'Fix API and write docs', [attachment], config, new AbortController().signal, 'prompt')
-  assert.equal(result.mode, 'auto')
-  assert.deepEqual(result.board.members.filter(m => m.role === 'worker').map(m => m.name), ['api-worker', 'doc-worker'])
-  assert.deepEqual(byName(result.board, 'api-worker').route, { provider: 'test', model: 'fast', reasoningEffort: 'max' })
-  assert.deepEqual(byName(result.board, 'verifier').route, { provider: 'test', model: 'base' })
+  assert.equal(result.mode, 'propose')
+  // 提案模式不建成员：命中了规则也要由协调者这一回合决定派不派。
+  assert.deepEqual(result.board.members.filter(m => m.role === 'worker').map(m => m.name), [])
+  assert.deepEqual(result.board.members.map(m => m.role).sort(), ['coordinator', 'monitor'])
+  // 配置里写死的显式路由仍然要在开板之前校验（预检流程没变）。
   assert.deepEqual(f.resolvedRoutes, [{ provider: 'test', model: 'fast', reasoningEffort: 'max' }])
-  assert.deepEqual(f.starts.map(start => start.label), ['@api-worker', '@doc-worker'])
-  assert.equal(f.starts[0].cwd, 'D:\\api')
+  assert.deepEqual(f.starts, [], 'a proposal must not activate anyone')
   // 自动建队不再插一条 user 消息；说明改由系统提示下发（附件已随用户自己的消息在会话里）
   assert.equal(f.coordinatorInbox.length, 0)
   assert.match(f.rt.roundNote(f.root), /API, Docs/)
-  assert.doesNotMatch(f.rt.roundNote(f.root), /using swarm_assign/)
+  assert.match(f.rt.roundNote(f.root), /NOT staffed automatically/)
+  assert.match(f.rt.roundNote(f.root), /swarm_assign/)
+  // 候选名单落在板上：名字、简报、路由都要看得见，协调者才能照抄或改。
+  const proposal = f.read().posts.find(post => post.from === 'coordinator' && post.kind === 'post')
+  assert.ok(proposal, 'the roster proposal must be on the board')
+  assert.match(proposal.text, /@api-worker/)
+  assert.match(proposal.text, /@doc-worker/)
+  assert.match(proposal.text, /test\/fast/)
+  assert.match(proposal.text, /Fix API/)
 })
 
 test('no match and autoAssign=false preserve the original coordinator followup', async t => {
@@ -583,8 +591,8 @@ test('a live round still wins over a capacity error', async t => {
   }), /A swarm is active/)
 })
 
-test('settings changes, cancellation and disposal during preflight make no board writes', async t => {
-  for (const action of ['lower-limit', 'disable', 'dispose']) {
+test('cancellation and disposal during preflight make no board writes', async t => {
+  for (const action of ['disable', 'dispose']) {
     const config = { maxWorkersPerRound: 8, rules: [{ id: 'api', name: 'API', keywords: ['api'],
       workers: two.workers.map(worker => ({ ...worker, provider: 'test', model: 'fast' })) }] }
     const f = fixture(t, undefined, 60_000, false, config)
@@ -595,19 +603,36 @@ test('settings changes, cancellation and disposal during preflight make no board
     const observed = auto.maybeStart(f.root, { source: { kind: 'user' }, content: [{ type: 'text', text: 'fix api' }] })
     const toolWait = auto.waitForStart(f.root)
     await entered.promise
-    if (action === 'lower-limit') f.setConfig({ ...config, maxWorkersPerRound: 1 })
     if (action === 'disable') { enabled = false; auto.cancel(f.root); enabled = true }
     if (action === 'dispose') await f.rt.dispose()
-    if (action !== 'lower-limit') {
-      // Cancellation releases first-step tools even if the Host's catalog read has not returned.
-      await assert.rejects(toolWait, { name: 'AbortError' })
-    }
+    // Cancellation releases first-step tools even if the Host's catalog read has not returned.
+    await assert.rejects(toolWait, { name: 'AbortError' })
     gate.resolve()
     await assert.rejects(toolWait)
     await observed
     assert.equal(f.read(), null, action)
     assert.equal(f.starts.length, 0, action)
   }
+})
+
+// 提案不建成员，所以「派工人数上限」和它无关：预检期间调低上限不再打断一次提案。
+test('a lowered worker limit does not block a proposal because it creates no members', async t => {
+  const config = { maxWorkersPerRound: 8, rules: [{ id: 'api', name: 'API', keywords: ['api'],
+    workers: two.workers.map(worker => ({ ...worker, provider: 'test', model: 'fast' })) }] }
+  const f = fixture(t, undefined, 60_000, false, config)
+  const gate = Promise.withResolvers(), entered = Promise.withResolvers()
+  f.ctx.llm.listModels = async () => { entered.resolve(); await gate.promise; return [{ id: 'fast' }] }
+  const auto = new SwarmAutoStart({ rt: f.rt, config: f.getConfig, mode: { enabled: () => true } })
+  const observed = auto.maybeStart(f.root, { source: { kind: 'user' }, content: [{ type: 'text', text: 'fix api' }] })
+  const toolWait = auto.waitForStart(f.root)
+  await entered.promise
+  f.setConfig({ ...config, maxWorkersPerRound: 1 })
+  gate.resolve()
+  await toolWait
+  await observed
+  const board = f.read()
+  assert.equal(board?.phase, 'active')
+  assert.equal(board.members.filter(member => member.role === 'worker').length, 0)
 })
 
 test('explicit model choices respect a supplied allowlist even for the current route', async t => {
@@ -822,20 +847,21 @@ test('a caught-up member skips the post history; sparse post numbers retain unre
   assert.deepEqual(f.rt.pending({ posts }, { ...member, cursor: 8 }).map(p => p.no), [9, 20])
 })
 
-test('automatic staffing no longer queues a user message, it rides the system prompt', { timeout: 5000 }, async t => {
+test('automatic solving proposes instead of staffing, and rides the system prompt', { timeout: 5000 }, async t => {
   const f = fixture(t, undefined, 60_000, false)
   const signal = new AbortController().signal
   const result = await f.rt.startConfigured(f.root, 'please fix the parser', [], autoConfig, signal, 'prompt')
-  assert.equal(result.mode, 'auto')
+  assert.equal(result.mode, 'propose')
   // 关键回归：不再有「Swarm objective: … Assignments were created automatically…」这条插队消息
   assert.deepEqual(f.coordinatorInbox, [])
   const board = f.read()
   assert.equal(board.phase, 'active')
-  assert.equal(board.members.some(member => member.name === 'left'), true)
-  // 说明改成系统提示片段，且注明规则名与「不要重复建队」
+  // 规则候选名单不再自动落成成员。
+  assert.equal(board.members.some(member => member.name === 'left'), false)
+  // 说明改成系统提示片段，且注明规则名与「先别派人」的决策要求
   const note = f.rt.roundNote(f.root)
   assert.match(note, /调试修复/)
-  assert.match(note, /do not create duplicate assignments/)
+  assert.match(note, /NOT staffed automatically/)
 })
 
 test('a finished round is replaced by the next message, a live one is not', { timeout: 5000 }, async t => {

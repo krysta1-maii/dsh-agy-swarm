@@ -42,7 +42,29 @@ function routeFixture(t) {
   return { rt, root, starts, resolvedRoutes, coordinatorRoute }
 }
 
-test('startConfigured validates explicit routes and passes inherited routes to activation', async t => {
+test('an automatic start validates explicit routes but only proposes the roster', async t => {
+  const f = routeFixture(t)
+  const overrideRoute = { provider: 'test', model: 'fast', reasoningEffort: 'low' }
+  const result = await f.rt.startConfigured(f.root, 'Fix API', [], { rules: [
+    { id: 'routing', name: 'Routing', keywords: ['api'], workers: [
+      { name: 'override', brief: 'Use the explicit route', ...overrideRoute },
+      { name: 'inherited', brief: 'Inherit the coordinator route', provider: '', model: '' },
+    ] },
+  ] }, new AbortController().signal, 'prompt')
+
+  assert.equal(result.mode, 'propose')
+  // 显式路由仍在开板前校验（授权/可用性），但不会因此激活任何人。
+  assert.deepEqual(f.resolvedRoutes, [overrideRoute])
+  assert.deepEqual(f.starts, [], 'a proposal must not activate anyone')
+  assert.equal(result.board.members.some(member => member.name === 'override'), false)
+  // 名单里要能看到显式路由与「继承协调者模型」两种情况，协调者才好照抄。
+  const proposal = result.board.posts.find(post => post.from === 'coordinator' && post.kind === 'post')
+  assert.match(proposal.text, /@override/)
+  assert.match(proposal.text, /test\/fast/)
+  assert.match(proposal.text, /\(inherited\)/)
+})
+
+test('the manual followup path still staffs and activates members directly', async t => {
   const f = routeFixture(t)
   const overrideRoute = { provider: 'test', model: 'fast', reasoningEffort: 'low' }
   const result = await f.rt.startConfigured(f.root, 'Fix API', [], { rules: [
@@ -51,12 +73,9 @@ test('startConfigured validates explicit routes and passes inherited routes to a
       { name: 'inherited', brief: 'Inherit the coordinator route', provider: '', model: '' },
     ] },
   ] })
-
   assert.equal(result.mode, 'auto')
-  assert.deepEqual(f.resolvedRoutes, [overrideRoute])
   assert.deepEqual(byName(result.board, 'override').route, overrideRoute)
   assert.deepEqual(byName(result.board, 'inherited').route, f.coordinatorRoute)
   assert.deepEqual(byName(result.board, 'verifier').route, f.coordinatorRoute)
-  assert.deepEqual(f.starts.find(start => start.label === '@override')?.agentOptions, overrideRoute)
-  assert.deepEqual(f.starts.find(start => start.label === '@inherited')?.agentOptions, f.coordinatorRoute)
+  assert.deepEqual(f.starts.map(start => start.label), ['@override', '@inherited'])
 })

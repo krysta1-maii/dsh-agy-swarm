@@ -146,7 +146,10 @@ test('concurrent messages share one in-flight start and a subagent turn starts n
   // 自动建队不再往会话里插一条 user 消息（曾经排在用户消息后面「插队」）
   assert.equal(f.inbox.length, 0)
   assert.match(f.rt.roundNote(f.root), /API/)
-  assert.deepEqual(f.board().members.filter(member => member.role === 'worker').map(member => member.name), ['api-worker'])
+  // 自动建队现在只提案：规则命中的候选名单写在板上，成员由协调者这一回合决定派不派。
+  assert.deepEqual(f.board().members.filter(member => member.role === 'worker').map(member => member.name), [])
+  assert.match(f.rt.roundNote(f.root), /NOT staffed automatically/)
+  assert.match(f.rt.roundNote(f.root), /@api-worker/)
   const childOnly = new SwarmAutoStart({ rt: f.rt, mode: { enabled: () => true },
     config: () => ({ rules: [], autoAssign: true, quietMs: 60_000 }) })
   await childOnly.maybeStart(f.child, userMessage('Steps run inside a subagent'))

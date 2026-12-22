@@ -39,6 +39,32 @@ export function bareNotice(workers) {
   return ` These briefs came from role templates and carry no acceptance checks and no file ownership (${bare.map(worker => '@' + worker.name).join(', ')}), so nothing in them is machine-checkable. Starting is fine; when the round needs a real contract, revise them with swarm_manage before the work counts.`
 }
 
+/**
+ * 规则命中后的候选名单文本（自动建队改「先提案」用）。
+ *
+ * 规则只会做关键词匹配，看不出「这是个问句」「这件事一个人更快」。真机实测（kimi 那个
+ * session 的 22 个板）38 人次派工里 23 人次没有任何产出，最典型的是「你没提交git和发
+ * confluence 吗？」派出了整套 5 人 max effort 团队。所以规则现在只提供名单，派不派由
+ * 协调者在同一回合里决定——它看得到完整上下文。
+ */
+export function proposalText(assignment, defaultRoute) {
+  const rules = assignment.rules.map(rule => rule.name).join(', ')
+  const inherited = defaultRoute?.provider && defaultRoute?.model
+    ? `${defaultRoute.provider}/${defaultRoute.model}`
+    : 'the coordinator model'
+  const roster = assignment.workers.map((worker, index) => {
+    const route = worker.route ? `${worker.route.provider}/${worker.route.model}` : `${inherited} (inherited)`
+    const label = worker.displayName ? ` (${worker.displayName})` : ''
+    return `${index + 1}. @${worker.name}${label} · ${route}\n   ${worker.brief}`
+  })
+  return `Staffing rule "${rules}" matched. This round was NOT staffed automatically — decide in this turn.\n`
+    + `Candidate roster (${assignment.workers.length}); briefs come from role templates and carry no owns/acceptance:\n`
+    + roster.join('\n')
+    + '\nAssign them with swarm_assign (add owns and acceptance, adjust the briefs) only when the work really needs '
+    + 'parallel members with separately deliverable artifacts. For a question, a status update, or work that is faster '
+    + 'on your own, do not staff anyone — just finish it.'
+}
+
 export function guidance(objective, instruction) {
   const goal = String(objective ?? '').replace(/^\s*\/(?:swarm|鲸群)(?=\s|$)[ \t]*/i, '').trim()
   return `Swarm objective: ${goal}\n${instruction} The board is the shared record; do not re-run /swarm as a command.\n`
@@ -272,9 +298,16 @@ export class SwarmRuntime {
     assertRouteAllowed(root.model.current(), policy.blockedModels ?? [])
     for (const route of routes.values()) this.assertRouteAuthorized(root, route)
     // open checks round ownership once and invokes prepare synchronously before its first append.
+    // 自动建队（delivery === 'prompt'）只提案、不建成员：规则只会匹配关键词，看不出
+    // 「这是个问句」「一个人更快」。预检流程（路由校验、取消、容量、换轮）保持不变，
+    // 只有最后「落成员」这一步换成了「落一份候选名单」。
+    const proposing = delivery === 'prompt'
     let delta
     const board = this.open(root, objective, candidate => {
-      delta = plan(candidate, { workers: assignment.workers }, defaultSelection.route, defaultSelection.origin)
+      delta = proposing
+        ? { posts: [note(LEAD, [], 'post', proposalText(assignment, defaultSelection.route))] }
+        : plan(candidate, { workers: assignment.workers }, defaultSelection.route, defaultSelection.origin)
+      if (proposing) return
       // A caller can supply a narrower initial policy. A live edit supersedes it.
       if (initialPolicy.maxWorkersPerRound === policy.maxWorkersPerRound &&
         initialPolicy.blockedModels === policy.blockedModels) this.validateAssignments(candidate, delta, assignment.config)
@@ -291,10 +324,12 @@ export class SwarmRuntime {
       // 自动建队不再 root.followup 一条 user 消息（那会排在用户消息后面「插队」）。
       // 需要的上下文改用系统提示片段下发，见 tools.js 的 coordinator 策略。
       const names = assignment.rules.map(rule => rule.name).join(', ')
-      const note = `This round was staffed automatically by rules: ${names}. Initial assignments were published with their briefs; `
-        + 'do not create duplicate assignments. Use swarm_board to check the current roster and work.'
-        + bareNotice(assignment.workers)
-        + noRepoAdvisory(this.ctx, root)
+      const note = proposing
+        ? proposalText(assignment, defaultSelection.route) + noRepoAdvisory(this.ctx, root)
+        : `This round was staffed automatically by rules: ${names}. Initial assignments were published with their briefs; `
+          + 'do not create duplicate assignments. Use swarm_board to check the current roster and work.'
+          + bareNotice(assignment.workers)
+          + noRepoAdvisory(this.ctx, root)
       if (delivery === 'prompt') this.roundNotes.set(board.id, note)
       else {
         // 最后一个 await 之后策略可能已经变了：给协调者排「下一次模型工作」之前必须再走同一条准入闸门。
@@ -314,7 +349,7 @@ export class SwarmRuntime {
       throw error
     }
     this.monitor(root, board.id)
-    return { board: this.board(root), mode: 'auto' }
+    return { board: this.board(root), mode: proposing ? 'propose' : 'auto' }
   }
 
   assertRouteAuthorized(root, route) {
