@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36" role="img" aria-label="Whale Pod">
+  <defs>
+    <linearGradient id="wpPod5" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f6fed"/>
+      <stop offset="1" stop-color="#18b3a4"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#wpPod5)" stroke-width="2" stroke-linecap="round">
+    <path d="M17.4 17.4 9.6 11.1"/>
+    <path d="M20.4 16.9 27.8 11.6"/>
+    <path d="M19.7 23.4 24.6 28.2"/>
+  </g>
+  <circle cx="18.4" cy="19.6" r="5.4" fill="url(#wpPod5)"/>
+  <circle cx="18" cy="19.2" r="1.8" fill="#fdfdff"/>
+  <circle cx="8.6" cy="10.2" r="3.2" fill="url(#wpPod5)"/>
+  <circle cx="28.9" cy="10.9" r="2.9" fill="url(#wpPod5)"/>
+  <circle cx="25.2" cy="29.1" r="2.9" fill="url(#wpPod5)"/>
+</svg>

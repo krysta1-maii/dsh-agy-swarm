@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" role="img" aria-label="One coordinator assigns briefs to three named workers; their reports merge into a single delivery back to the coordinator.">
+  <defs>
+    <linearGradient id="dpHub" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f6fed"/>
+      <stop offset="1" stop-color="#18b3a4"/>
+    </linearGradient>
+    <linearGradient id="dpNode" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f6fed"/>
+      <stop offset="1" stop-color="#18b3a4"/>
+    </linearGradient>
+    <marker id="dpArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2f6fed"/>
+    </marker>
+    <marker id="dpArrowBack" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#18b3a4"/>
+    </marker>
+  </defs>
+
+  <g fill="none" stroke="#2f6fed" stroke-width="2.4" stroke-dasharray="7 6" opacity="0.85">
+    <path d="M214 108 C 268 78 300 62 336 62" marker-end="url(#dpArrow)"/>
+    <path d="M216 150 H 334" marker-end="url(#dpArrow)"/>
+    <path d="M214 192 C 268 222 300 238 336 238" marker-end="url(#dpArrow)"/>
+  </g>
+
+  <g fill="none" stroke="#18b3a4" stroke-width="2.6" stroke-linecap="round" opacity="0.95">
+    <path d="M440 62 C 500 62 528 116 544 144"/>
+    <path d="M440 150 H 544"/>
+    <path d="M440 238 C 500 238 528 184 544 156"/>
+  </g>
+  <circle cx="546" cy="150" r="4.6" fill="#18b3a4"/>
+  <path d="M556 150 H 596" fill="none" stroke="#18b3a4" stroke-width="3.4" stroke-linecap="round" marker-end="url(#dpArrowBack)"/>
+
+  <circle cx="182" cy="150" r="46" fill="url(#dpHub)"/>
+  <circle cx="182" cy="150" r="14" fill="#fdfdff"/>
+
+  <circle cx="392" cy="62" r="34" fill="url(#dpNode)" opacity="0.92"/>
+  <circle cx="392" cy="150" r="34" fill="url(#dpNode)" opacity="0.92"/>
+  <circle cx="392" cy="238" r="34" fill="url(#dpNode)" opacity="0.92"/>
+  <g fill="#fdfdff" opacity="0.9">
+    <circle cx="392" cy="55" r="6"/>
+    <circle cx="384" cy="66" r="4"/>
+    <circle cx="400" cy="67" r="4"/>
+  </g>
+  <g fill="#fdfdff" opacity="0.9">
+    <rect x="377" y="141" width="30" height="4.6" rx="2.3"/>
+    <rect x="377" y="151" width="22" height="4.6" rx="2.3"/>
+    <rect x="377" y="161" width="26" height="4.6" rx="2.3"/>
+  </g>
+  <g fill="#fdfdff" opacity="0.9">
+    <path d="M392 226 L401 236 L392 246 L383 236 Z"/>
+  </g>
+</svg>

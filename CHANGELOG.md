@@ -2,6 +2,18 @@
 
 > 关系图节点自 0.5.2 起为圆形；本文件 0.5.2 之前的条目只记录当时的实现，不代表现状。
 
+## 0.9.50 · 2026-12-23 · 正式版
+
+**补上插件图标和详情页——这两样之前根本不存在。**
+
+`@tigaly/dsh-whale-pod` 一直没有 `icon.svg`、没有 `locale/*.json`、没有 `docs/DETAIL.md`，在插件管理器里显示的是通用占位图和 README 兜底页。`@tigaly` 自己的 lingji-mcp（`icon.svg`）和 im-connector（`icon.webp`）都有，就这个没有。
+
+- **图标**：36×36、透明背景、不画底托（Plugin Manager 自己画）。主体是「一个协调者 + 三个 worker」的节点簇——这是这个产品最有辨识度的画面（会话关系图），也比鲸鱼剪影在 20px 行高下可读。蓝→青渐变与 lingji-mcp 同族，浅色和深色主题都对比度过关。试过两版鲸鱼剪影（v1/v2）：20px 下糊成一条蓝色，且都读成「鱼」而不是「鲸」，弃用。备选图放在仓库外，没有进包。
+- **详情页**：`docs/DETAIL.md` / `docs/DETAIL.zh.md` 各一行图片，指向同一张无文字 `docs/preview.svg`（640×300）——一名协调者派出三份简报（虚线）、三份报告汇聚成一次投递（青色合并点 + 单箭头）。图里没有文字，所以中英文共用一张，不需要字体轮廓化。
+- **元数据**：`locale/en.json`、`locale/zh.json` 提供 `meta.title`/`meta.description`/`meta.detail`，写明能力、入口（会话「鲸群」标签页、设置「鲸群」分区）和限制（改文件的轮次需要 git 仓库、worker 路由必须在 DSH 子代理模型设置里授权）。
+- **新增 `tools/check-metadata.mjs` 并接进 `npm run check` 与 `release:check`**：校验图标尺寸/禁用元素/底托、locale 的 `meta` 字段、`meta.detail` 指向的文档恰好一行图片、图片存在且为 640×300、这些文件确实在 `files` 里。以上任何一项退化，`npm run check` 直接失败，不再等到 UI 上出现诊断。
+- 验证：`npm run check` 通过（含新守卫；已用「删掉 preview.svg」验证它会失败）；`npm pack --dry-run` 确认 7 个新增文件都进包、`docs/` 只带 9 项没误带整目录；`npm test` **439 项全部通过**（真 Edge 全开）。
+
 ## 0.9.49 · 2026-12-22 · 正式版
 
 **合并汇报的触发条件在真机上根本没生效——一直靠 30 秒保底兜底。**

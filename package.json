@@ -1,6 +1,6 @@
 {
   "name": "@tigaly/dsh-whale-pod",
-  "version": "0.9.49",
+  "version": "0.9.50",
   "description": "Whale Pod named parallel workers, public mentions and independent verification for DeepSeek Harness.",
   "type": "module",
   "main": "./index.js",
@@ -21,6 +21,8 @@
     "./client": "./lib/client.js",
     "./avatar": "./lib/avatar.js",
     "./typert": "./lib/typert.host.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "files": [
@@ -29,10 +31,16 @@
     "assets",
     "tools/guard-shortcuts.mjs",
     "tools/browser-check.mjs",
+    "tools/check-metadata.mjs",
     "lib/client.js",
     "lib/avatar.js",
     "lib/typert.host.js",
     "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "docs/DETAIL.md",
+    "docs/DETAIL.zh.md",
+    "docs/preview.svg",
     "README.md",
     "TESTING.md",
     "CHANGELOG.md",
@@ -97,10 +105,10 @@
   },
   "scripts": {
     "test": "node --loader ./tools/test-loader.mjs --test test/*.test.js test/*.test.mjs test/visual/*.test.mjs",
-    "check": "node --check index.js && node --check lib/client.js && node --check lib/typert.host.js && node --check tools/api-push.mjs && node tools/sync-wire.mjs && node tools/sync-avatar.mjs",
+    "check": "node --check index.js && node --check lib/client.js && node --check lib/typert.host.js && node --check tools/api-push.mjs && node tools/check-metadata.mjs && node tools/sync-wire.mjs && node tools/sync-avatar.mjs",
     "guard": "node tools/guard-shortcuts.mjs",
     "test:browser": "node tools/browser-check.mjs",
-    "release:check": "node tools/guard-shortcuts.mjs --require-diff && node tools/browser-check.mjs && node tools/release-check.mjs",
+    "release:check": "node tools/guard-shortcuts.mjs --require-diff && node tools/check-metadata.mjs && node tools/browser-check.mjs && node tools/release-check.mjs",
     "preview": "node tools/preview/render.mjs",
     "push:api": "node tools/api-push.mjs"
   },
