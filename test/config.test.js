@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { LIMITS, normalizeConfig, resolveAutoAssignment } from '../src/config.js'
+import { LIMITS, looksLikeQuestion, normalizeConfig, resolveAutoAssignment } from '../src/config.js'
 
 const worker = (name = 'alice', extra = {}) => ({ name, brief: `Task for ${name}`, provider: 'test', model: 'base', ...extra })
 const rule = (id = 'api', extra = {}) => ({ id, name: id, enabled: true, match: 'any', keywords: ['api'], workers: [worker()], ...extra })
@@ -75,6 +75,44 @@ test('any/all matching is case-insensitive and merges matching workers in rule o
   assert.equal(resolveAutoAssignment(config, 'write docs').mode, 'auto')
   assert.equal(resolveAutoAssignment(config, 'write guide').mode, 'followup')
   assert.equal(resolveAutoAssignment({ ...config, autoAssign: false }, 'API').mode, 'followup')
+})
+
+// 真机回归：`UE` 是 confluence/queue/value 的子串，`test` 是 latest 的子串。
+// 子串匹配让「你没提交git和发 confluence 吗？」命中了前端规则，自动开出 5 个 max effort worker。
+test('短拉丁关键词按词边界匹配，不再命中更长的英文单词', () => {
+  const config = { rules: [rule('fe', { keywords: ['前端', 'UI', 'UE', 'UX', 'CSS'], workers: [worker('fe-worker')] })] }
+  for (const text of ['你没提交git和发 confluence 吗？', 'the value is in the queue', 'issue tracker', 'build 通过了吗']) {
+    assert.equal(resolveAutoAssignment(config, text).mode, 'followup', `${text} must not match a design keyword`)
+  }
+  // 真正的词仍要命中：两侧是空白/标点/中文都算边界。
+  for (const text of ['改一下 UI', 'UE 需要重做', 'UI/UE 都不对', 'CSS 配色', '前端页面']) {
+    assert.equal(resolveAutoAssignment(config, text).mode, 'auto', `${text} must still match`)
+  }
+  // 4 个字母的 test 同样不能命中 latest。
+  const testing = { rules: [rule('t', { keywords: ['test'], workers: [worker('tester-x')] })] }
+  assert.equal(resolveAutoAssignment(testing, 'latest build').mode, 'followup')
+  assert.equal(resolveAutoAssignment(testing, 'run the test').mode, 'auto')
+  // 长词保持子串语义：frontend-ui 仍命中 frontend。
+  const fe = { rules: [rule('fe2', { keywords: ['frontend'], workers: [worker('fe-worker-2')] })] }
+  assert.equal(resolveAutoAssignment(fe, 'frontend-ui 的间距').mode, 'auto')
+})
+
+// 自动建队（delivery === 'prompt'）把问句降级为 followup：关键词看不出「这是个问句」。
+test('问句在自动建队路径下降级为 followup，显式 /swarm 不受影响', () => {
+  const config = { rules: [rule('fe', { keywords: ['前端', '设置页'], workers: [worker('fe-worker')] })] }
+  const question = '能让 M4 审视下研发控制台的前端内容吗'
+  const explicit = '能不能把设置页重做一下？'
+  // 自动路径：降级，不派工。
+  assert.equal(resolveAutoAssignment(config, question, { downgradeQuestions: true }).mode, 'followup')
+  assert.deepEqual(resolveAutoAssignment(config, explicit, { downgradeQuestions: true }).workers, [])
+  // 显式 /swarm 是用户的明确意图，保持原样。
+  assert.equal(resolveAutoAssignment(config, question).mode, 'auto')
+  assert.equal(resolveAutoAssignment(config, explicit).mode, 'auto')
+  // 陈述句说明不是问句，照常派工。
+  assert.equal(resolveAutoAssignment(config, '把前端页面的间距统一一下', { downgradeQuestions: true }).mode, 'auto')
+  assert.equal(looksLikeQuestion('这样行吗'), true)
+  assert.equal(looksLikeQuestion('Is this done?'), true)
+  assert.equal(looksLikeQuestion('修一下前端'), false)
 })
 
 test('configuration rejects duplicate ids, rule names and worker aliases globally', () => {

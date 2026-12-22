@@ -40,6 +40,26 @@ export function boardIsLive(board, now = Date.now(), quietMs = 0, pending = fals
 const MANUAL_PREFIX = '/swarm'
 
 /**
+ * 一句话确认/跟进（「继续」「对」「重启了」「我发了」）。
+ *
+ * 这不是新任务：已经有板时再开一轮，只会多一次开板 + 引导 + 规划。真机上 22 个板里有
+ * 15 个是这么来的，而且一个 worker 都没派。整句匹配（允许尾部标点），不做前缀匹配——
+ * 「对账单做一下」这种是任务，不能被误判。
+ */
+const CONFIRM_EXACT = new RegExp('^(' + [
+  '继续', '接着', '往下', '往下走', '对', '对的', '是的', '好', '好的', '行', '可以', '嗯',
+  '收到', '知道了', '明白', '谢谢', '重启', '重启了', '我重启了', '已经重启', '重新启动',
+  '我发了', '已发', '发了', '做', '发', '报告先落盘', '保留原设计就行', '不用动了',
+].join('|') + ')[。！!，,、\\s]*$')
+const CONFIRM_MAX = 16
+
+export function looksLikeConfirmation(objective) {
+  const text = String(objective == null ? '' : objective).trim()
+  if (!text || text.length > CONFIRM_MAX) return false
+  return CONFIRM_EXACT.test(text)
+}
+
+/**
  * Model-visible text of one recorded user message.
  * @param data - `user/message` event payload.
  * @returns the trimmed text, or '' when the message is not a direct human prompt.
@@ -85,6 +105,8 @@ export class SwarmAutoStart {
     if (!objective) return
     this.failed.delete(agent)
     if (!this.mode.enabled(agent.session) || objective.startsWith(MANUAL_PREFIX)) return
+    // 已经有板时，一句话确认不再新开一轮（见 looksLikeConfirmation）。
+    if (looksLikeConfirmation(objective) && this.rt.board(agent)) return
     // 停摆的上一轮不再拦截：否则模式开着也永远不会建队。
     if (boardIsLive(this.rt.board(agent), Date.now(), this.rt.quietMs, this.rt.busy(agent))) return
     if (objective.length > LIMITS.objective) {

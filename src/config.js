@@ -152,16 +152,44 @@ export function copyConfig(config) {
  * Resolve matching rules in display order. Workers use plan()'s internal route shape;
  * Remote configuration always retains the public flat provider/model shape.
  */
-export function resolveAutoAssignment(input, objective) {
+/**
+ * Does one keyword occur in the objective?
+ *
+ * 中文没有词边界，只能走子串；纯 ASCII 的短词必须按词边界匹配。否则 `UE` 会命中
+ * confluence/queue/value，`test` 会命中 latest —— 真机上就出现过「你没提交git和发
+ * confluence 吗？」命中 `ue`、自动开出 5 个 max effort worker 的情况。
+ */
+const ASCII_WORD = /^[a-z0-9]+$/
+const SHORT_WORD_MAX = 4
+function keywordMatches(haystack, keyword) {
+  if (ASCII_WORD.test(keyword) && keyword.length <= SHORT_WORD_MAX) {
+    return new RegExp(`(?:^|[^a-z0-9])${keyword}(?:[^a-z0-9]|$)`).test(haystack)
+  }
+  return haystack.includes(keyword)
+}
+
+/**
+ * 看起来像问句而不是任务：以 ? 结尾，或含「吗」「呢」。
+ * 自动组队不该把这类话当成开发任务派出去。
+ */
+export function looksLikeQuestion(objective) {
+  const text = String(objective == null ? '' : objective).trim()
+  if (!text) return false
+  return /[?？]\s*$/.test(text) || /[吗呢]/.test(text)
+}
+
+export function resolveAutoAssignment(input, objective, options = {}) {
   const config = normalizeConfig(input)
   if (!config.autoAssign) return { config, mode: 'followup', rules: [], workers: [] }
   if (typeof objective !== 'string' || !objective.trim()) throw new Error('objective requires text.')
+  // 自动建队才降级问句；显式 /swarm 是用户的明确意图，不拦。
+  if (options.downgradeQuestions && looksLikeQuestion(objective)) return { config, mode: 'followup', rules: [], workers: [] }
   const haystack = objective.toLowerCase()
   const rules = config.rules.filter(rule => {
     if (!rule.enabled) return false
     const keywords = rule.keywords.map(keyword => keyword.toLowerCase())
-    return rule.match === 'all' ? keywords.every(keyword => haystack.includes(keyword))
-      : keywords.some(keyword => haystack.includes(keyword))
+    return rule.match === 'all' ? keywords.every(keyword => keywordMatches(haystack, keyword))
+      : keywords.some(keyword => keywordMatches(haystack, keyword))
   })
   const workers = rules.flatMap(rule => rule.workers.map(worker => ({
     name: worker.name,

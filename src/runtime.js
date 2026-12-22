@@ -245,7 +245,9 @@ export class SwarmRuntime {
     if (!canStart()) throw new Error('Automatic staffing has been turned off.')
     const previous = this.board(root)
     const initialPolicy = this.policy()
-    const assignment = resolveAutoAssignment(config, objective)
+    // 自动建队（delivery === 'prompt'，来自 SwarmAutoStart）把问句降级为 followup：
+    // 关键词看不出「这是个问句」，协调者看得出。显式 /swarm 不走这条降级。
+    const assignment = resolveAutoAssignment(config, objective, { downgradeQuestions: delivery === 'prompt' })
     // Both automatic and coordinator-only followup paths inherit the root route.
     assertRouteAllowed(root.model.current(), assignment.config.blockedModels ?? [])
     if (assignment.mode === 'followup') return this.start(root, objective, attachments, delivery)

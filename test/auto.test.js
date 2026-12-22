@@ -3,7 +3,7 @@ import test from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LIVE_WINDOW_MS, boardIsLive, objectiveOf } from '../src/auto.js'
+import { LIVE_WINDOW_MS, boardIsLive, looksLikeConfirmation, objectiveOf } from '../src/auto.js'
 
 const NOW = Date.parse('2026-12-10T12:00:00Z')
 const board = (overrides = {}) => ({
@@ -45,6 +45,21 @@ test('objectiveOf only accepts direct human prompts', () => {
   assert.equal(objectiveOf({ source: { kind: 'agy-swarm' }, content: [{ type: 'text', text: 'do it' }] }), '')
   assert.equal(objectiveOf({ source: { kind: 'user' }, content: [{ type: 'image' }] }), '')
   assert.equal(objectiveOf(undefined), '')
+})
+
+// 真机回归：22 个板里有 15 个是「继续」「重启了」「我发了」这类一句话开的，一个 worker 都没派。
+test('一句话确认不再新开一轮，真正的短任务仍然开', () => {
+  for (const text of ['继续', '对', '做', '发', '重启了', '我重启了', '已经重启', '我发了', '好的。', '知道了！']) {
+    assert.equal(looksLikeConfirmation(text), true, `${text} must be treated as a confirmation`)
+  }
+  // 前缀相似的短任务不能被误判成确认。
+  for (const text of ['对账单做一下', '修一下登录页', '发版到 npm', '继续做设置页']) {
+    assert.equal(looksLikeConfirmation(text), false, `${text} is a task, not a confirmation`)
+  }
+  // 太长的句子即使以确认词开头也不算（16 字上限）。
+  assert.equal(looksLikeConfirmation('继续把设置页里的保存条和黑名单选择器都收尾'), false)
+  assert.equal(looksLikeConfirmation(''), false)
+  assert.equal(looksLikeConfirmation(undefined), false)
 })
 
 // 0.9.34：规则模板的 worker 结构上就没有 acceptance/owns（config.js 的 normalizeWorker 没这两个字段），
