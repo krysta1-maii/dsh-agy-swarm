@@ -270,7 +270,7 @@ test('real Edge options timeout exposes retry while config remains editable', {
   assert.equal(result.metrics.settings.optionsRetry, true);
   assert.ok(result.metrics.settings.configControls.length > 0);
   assert.ok(result.metrics.settings.configControls.every((control) => !control.disabled));
-  assert.match(result.metrics.bodyText, /无法加载任务、角色或 Provider 目录/);
+  assert.match(result.metrics.bodyText, /无法加载任务类型、角色或服务商列表/);
 });
 
 test('real Edge session IA renders pixel avatars and opens discussion at latest', {
@@ -380,7 +380,7 @@ test('real Edge right sidebar scrolls its own pane and avatar keyboard opens the
       assert.equal(await evaluate(`document.querySelector('.agy-session-scroll').scrollTop > 0`), true);
       assert.equal(await evaluate(`Boolean(document.querySelector('[data-member-session="coordinator"]'))`), false);
       await evaluate(`document.querySelector('[data-member-session="ui-designer"]').focus()`);
-      assert.equal(await evaluate(`document.activeElement?.getAttribute('aria-label')`), '打开 @ui-designer 的子代理对话');
+      assert.equal(await evaluate(`document.activeElement?.getAttribute('aria-label')`), '打开 @ui-designer 的子智能体对话');
       await input('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, text: '\r', unmodifiedText: '\r' });
       await input('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
       await waitUntil(`window.__previewSessionOpens.length === 1`);
@@ -474,18 +474,18 @@ test('real Edge member cards open child sessions by mouse and Enter without chan
       }
       assert.equal(await evaluate(`window.__previewSessionOpens.length`), 2, 'not-started and killed cards emit no open call');
       await evaluate(`window.__previewCard('ui-implementer').querySelector('.agy-member-expand').click()`);
-      await waitUntil(`[...window.__previewCard('ui-implementer').querySelectorAll('button')].some(button => button.textContent === '查看通信')`);
-      await evaluate(`[...window.__previewCard('ui-implementer').querySelectorAll('button')].find(button => button.textContent === '查看通信').click()`);
+      await waitUntil(`[...window.__previewCard('ui-implementer').querySelectorAll('button')].some(button => button.textContent === '查看消息')`);
+      await evaluate(`[...window.__previewCard('ui-implementer').querySelectorAll('button')].find(button => button.textContent === '查看消息').click()`);
       await waitUntil(`document.querySelector('.agy-session').dataset.tab === 'messages'`);
       assert.equal(await evaluate(`document.querySelector('.agy-member-filter select').value`), 'ui-implementer');
       await evaluate(`document.querySelectorAll('.agy-session-toolbar [role="tab"]')[2].click()`);
       await waitUntil(`Boolean(window.__previewCard('ui-implementer')?.querySelector('.agy-member-expand'))`);
       await evaluate(`window.__previewCard('ui-implementer').querySelector('.agy-member-expand').click()`);
-      await waitUntil(`[...window.__previewCard('ui-implementer').querySelectorAll('button')].some(button => button.textContent === '定向消息')`);
-      await evaluate(`[...window.__previewCard('ui-implementer').querySelectorAll('button')].find(button => button.textContent === '定向消息').click()`);
+      await waitUntil(`[...window.__previewCard('ui-implementer').querySelectorAll('button')].some(button => button.textContent === '私信成员')`);
+      await evaluate(`[...window.__previewCard('ui-implementer').querySelectorAll('button')].find(button => button.textContent === '私信成员').click()`);
       await waitUntil(`document.querySelector('.agy-session').dataset.tab === 'messages'`);
       assert.equal(await evaluate(`document.querySelector('.agy-target select').value`), 'agent-ui-implementer');
-      assert.equal(await evaluate(`document.querySelector('.agy-composer .agy-segment[aria-pressed="true"]').textContent`), '定向消息');
+      assert.equal(await evaluate(`document.querySelector('.agy-composer .agy-segment[aria-pressed="true"]').textContent`), '私信成员');
       assert.equal(await evaluate(`window.__previewSessionOpens.length`), 2, 'existing member actions do not open child sessions');
     },
   });
@@ -622,7 +622,7 @@ test('real Edge client shows in-flight and accepted recovery states and submits 
       await evaluate(`${button}.click(); ${button}.click()`);
       await waitUntil(`Boolean(${card}.querySelector('.agy-recovery-status[data-state="sending"]'))`);
       await waitUntil(`Boolean(${card}.querySelector('.agy-recovery-status[data-state="accepted"]'))`, 5000, 'recovery accepted');
-      assert.match(await evaluate(`${card}.querySelector('.agy-recovery-status').textContent`), /成员已接纳至 #10/);
+      assert.match(await evaluate(`${card}.querySelector('.agy-recovery-status').textContent`), /消息已送达至 #10/);
       assert.equal(await evaluate(`Boolean(${button})`), false, 'no further retry is offered once accepted');
       const calls = await evaluate(`window.__remoteEvents.filter(event => event.name === 'recoverMember' && event.type === 'call')`);
       assert.equal(calls.length, 1);
@@ -647,9 +647,9 @@ test('real Edge delivery details navigate to evidence and copy matches the expor
     probe: async ({ evaluate, waitUntil }) => {
       const timelineText = await evaluate(`document.querySelector('.agy-timeline-tree')?.textContent || ''`);
       assert.match(timelineText, /鲸群插件 UI 与配置可靠性验收/);
-      assert.match(timelineText, /叶任务完成单元 9\/14（非官方进度）/);
+      assert.match(timelineText, /已完成子项 9\/14/);
       assert.match(timelineText, /处理发布阻断项/);
-      assert.doesNotMatch(timelineText, /Timeline 不可用|还没有可显示的 Timeline 任务树/);
+      assert.doesNotMatch(timelineText, /未开启「时间线」插件|还没有时间线任务树/);
       assert.equal(await evaluate(`document.querySelectorAll('.agy-timeline-tree [data-task-id]').length`), 9);
       assert.equal(await evaluate(`document.querySelectorAll('.agy-handoff-item').length > 0`), true);
       await evaluate(`document.querySelector('[data-member="ui-designer"].agy-workline-card .agy-workline-expand').click()`);
@@ -1315,7 +1315,7 @@ test('real Edge client replaces a queued recovery receipt when the projection cu
       assert.match(await evaluate(`${status}.textContent`), /#10 仍在排队/);
       await evaluate('window.__previewAcceptRecovery()');
       await waitUntil(`${status}?.dataset.state === 'accepted'`);
-      assert.match(await evaluate(`${status}.textContent`), /成员已接纳至 #10/);
+      assert.match(await evaluate(`${status}.textContent`), /消息已送达至 #10/);
       assert.equal(await evaluate(`Boolean(${retry})`), false);
       assert.equal(await evaluate("window.__remoteEvents.filter(event => event.type === 'call' && event.name === 'recoverMember').length"), 1);
       await evaluate('window.__previewAppendPost()');
