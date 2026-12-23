@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Whale Pod",
+    "description": "Saisissez /swarm ou activez Whale Pod dans le sélecteur de modèle pour commencer. Cette extension de collaboration multi-agents réunit des sous-agents aux rôles clairs et distincts. Choisissez différents préréglages de tâches pour organiser la répartition des responsabilités dans le flux de travail, attribuez un modèle et un effort de raisonnement adaptés à chaque rôle, et gardez une maîtrise claire de tout le processus grâce à la gestion visuelle des tâches et au tableau de discussion partagé.",
+    "detail": "docs/DETAIL.fr.md"
+  }
+}

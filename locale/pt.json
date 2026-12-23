@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Whale Pod",
+    "description": "Digite /swarm ou ative o Whale Pod no seletor de modelos para começar. Trata-se de um plugin de colaboração multiagente em que cada subagente assume uma responsabilidade clara e distinta. Escolha diferentes predefinições de tarefas para organizar a divisão de papéis no fluxo de trabalho, atribua modelos e níveis de esforço de raciocínio específicos a cada função e acompanhe todo o processo com clareza por meio da gestão visual de tarefas e de um mural de discussão compartilhado.",
+    "detail": "docs/DETAIL.pt.md"
+  }
+}

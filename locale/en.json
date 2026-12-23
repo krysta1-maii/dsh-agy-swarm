@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Whale Pod",
-    "description": "A coordinator splits the goal, parallel workers deliver reports, and an independent verifier checks them before wrap-up. Start with /swarm <task> or enable Whale Pod cooperation in the model menu; inspect progress and the board in the session Whale Pod tab, and configure teams in Settings → Whale Pod. File edits require a Git repository, and explicit member models must be authorized in DSH Subagent settings.",
+    "description": "Type /swarm or enable Whale Pod in the model selector to get started. This multi-agent collaboration plugin brings together subagents with clear, distinct roles. Choose task presets to shape how responsibilities are assigned across the workflow, pair specific roles with dedicated models and reasoning effort, and follow the entire process at a glance with visual task management and a shared discussion board.",
     "detail": "docs/DETAIL.md"
   }
 }

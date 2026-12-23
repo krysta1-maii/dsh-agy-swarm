@@ -1,7 +1,7 @@
 {
   "name": "@tigaly/dsh-whale-pod",
   "version": "0.9.51",
-  "description": "Whale Pod named parallel workers, public mentions and independent verification for DeepSeek Harness.",
+  "description": "Multi-agent collaboration plugin for DeepSeek Harness with role-specific subagents, task presets, per-role models and reasoning effort, and a visual discussion board.",
   "type": "module",
   "main": "./index.js",
   "repository": {
@@ -38,7 +38,13 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
+    "docs/DETAIL.de.md",
+    "docs/DETAIL.es.md",
+    "docs/DETAIL.fr.md",
+    "docs/DETAIL.ja.md",
     "docs/DETAIL.md",
+    "docs/DETAIL.pt.md",
+    "docs/DETAIL.ru.md",
     "docs/DETAIL.zh.md",
     "docs/preview.svg",
     "README.md",

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Whale Pod",
+    "description": "Escribe /swarm o activa Whale Pod en el selector de modelos para empezar. Es un complemento de colaboración multiagente en el que cada subagente asume una responsabilidad clara y diferenciada. Elige distintos ajustes preestablecidos de tareas para definir el reparto de roles en el flujo de trabajo, asigna modelos y niveles de esfuerzo de razonamiento específicos a cada función, y controla todo el proceso de un vistazo mediante la gestión visual de tareas y un tablón de debate compartido.",
+    "detail": "docs/DETAIL.es.md"
+  }
+}

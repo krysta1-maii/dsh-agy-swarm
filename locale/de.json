@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Whale Pod",
+    "description": "Geben Sie /swarm ein oder aktivieren Sie Whale Pod in der Modellauswahl, um zu starten. Dieses Multi-Agenten-Plugin koordiniert Subagenten mit klar abgegrenzten Aufgabenbereichen. Wählen Sie unterschiedliche Aufgaben-Presets, um die Rollenverteilung im Workflow festzulegen, weisen Sie bestimmten Rollen gezielt Modelle und Denkaufwand zu und behalten Sie mit visueller Aufgabenverwaltung und einem gemeinsamen Diskussionsboard den gesamten Ablauf klar im Blick.",
+    "detail": "docs/DETAIL.de.md"
+  }
+}

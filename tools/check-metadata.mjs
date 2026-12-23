@@ -56,7 +56,7 @@ else {
 }
 
 // Locale metadata: what the plugin row and the details page read before activation.
-const locales = ['locale/en.json', 'locale/zh.json']
+const locales = ['locale/en.json', 'locale/zh.json', 'locale/ja.json', 'locale/es.json', 'locale/fr.json', 'locale/de.json', 'locale/ru.json', 'locale/pt.json']
 for (const path of locales) {
   if (!existsSync(at(path))) { fail(`${path}: missing`); continue }
   const data = readJson(path)
@@ -72,13 +72,14 @@ for (const path of locales) {
     fail(`${path}: meta.detail must be a .md/.markdown path`)
   if (isAbsolute(meta.detail) || meta.detail.includes('..')) fail(`${path}: meta.detail must stay inside the package`)
   if (!existsSync(at(meta.detail))) { fail(`${path}: meta.detail ${meta.detail} does not exist`); continue }
+  if (!new Set(manifest?.files ?? []).has(meta.detail)) fail(`package.json: files is missing "${meta.detail}"`)
   const bytes = size(meta.detail)
   if (bytes > DETAIL_MAX) fail(`${meta.detail}: ${bytes} bytes exceeds ${DETAIL_MAX}`)
   const body = readFileSync(at(meta.detail), 'utf8').trim()
   const lines = body.split('\n').filter(line => line.trim() !== '')
-  if (lines.length !== 1) fail(`${meta.detail}: must contain exactly one image line, found ${lines.length} lines`)
-  const image = /^!\[[^\]]+\]\(([^)]+)\)$/.exec(lines[0] ?? '')
-  if (!image) fail(`${meta.detail}: the single line must be ![alt](image.svg)`)
+  if (lines.length < 2) fail(`${meta.detail}: must contain a leading image line followed by usage documentation`)
+  const image = /^!\[[^\]]+\]\(([^)]+)\)$/.exec(lines[0]?.trim() ?? '')
+  if (!image) fail(`${meta.detail}: the first line must be ![alt](image.svg)`)
   else {
     const target = resolve(dirname(at(meta.detail)), image[1])
     const relative = relativePath(ROOT, target).replaceAll('\\', '/')
