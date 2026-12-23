@@ -1,1 +1,1 @@
-![One coordinator hands briefs to three named workers; their three reports converge into a single delivery back to the coordinator.](preview.svg)
+![A coordinator assigns tasks to parallel workers on a shared board, and an independent verifier checks their reports before final delivery.](preview.svg)

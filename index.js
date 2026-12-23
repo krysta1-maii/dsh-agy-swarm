@@ -42,15 +42,19 @@ export const Config = z.transform(z.object({
 }), normalizeConfig)
 
 const help = [
-  '/swarm <任务>                 在当前会话分工并启动',
-  '/swarm board [编号] [@成员]   查看该编号之后的公开帖子',
-  '/swarm status                查看成员与验收状态',
-  '/swarm post @成员 消息        公开留言，可用 @组名 或 @all',
-  '/swarm tell @成员 消息        定向给已启动的子会话',
-  '/swarm revise @成员 新简报    更新任务并重新验收',
-  '/swarm model @成员 提供商 模型   为等待中的成员切换模型',
-  '/swarm remove @成员           移除成员',
-  '/swarm stop                  停止本轮',
+  '开局与收尾',
+  '  /swarm <任务>                  开启鲸群协作（首词撞命令名时用 /swarm start <任务>）',
+  '  /swarm stop                    停止本轮协作（讨论板保留只读）',
+  '查看进展',
+  '  /swarm board [编号] [@成员]    查看讨论板消息（可按起始 #编号 或 @成员 筛选）',
+  '  /swarm status                  查看成员状态与验收进度',
+  '讨论沟通',
+  '  /swarm post @成员 内容         公开发言并唤醒对方（支持 @分组、@workers、@verifiers、@all）',
+  '  /swarm tell @成员 内容         给已启动成员发私信（不上公开讨论板）',
+  '调整成员',
+  '  /swarm revise @成员 新任务     更新任务说明并重新验收',
+  '  /swarm model @成员 服务商 模型 为待命或已暂停的成员切换模型',
+  '  /swarm remove @成员            移除成员',
 ].join('\n')
 const success = text => ({ kind: 'success', text })
 const controls = new Set(['board', 'status', 'post', 'tell', 'revise', 'model', 'remove', 'stop', 'help'])
@@ -71,15 +75,15 @@ export async function command(rt, getConfig, { agent, rawInput, attachments, sig
       const objective = nonblank(verb === 'start' ? tail : input, 'task')
       const result = await rt.startConfigured(agent, objective, attachments ?? [], getConfig(), signal)
       return { ...success(result.mode === 'auto'
-        ? 'Whale Pod 已按匹配规则自动建队。用 /swarm board 查看公开分工和进度。'
-        : 'Whale Pod 已启动。用 /swarm board 查看公开分工和进度。'), mode: result.mode }
+        ? '鲸群已按常用团队启动。用 /swarm board 查看分工与进度。'
+        : '鲸群已启动，协调者正在拆解目标并分配任务；稍后可用 /swarm board 查看进度。'), mode: result.mode }
     }
     if (attachments?.length) throw new Error('附件请随 /swarm <任务> 一起发送。')
     if (verb === 'help') return success(help)
     const found = rt.locate(agent)
     if (!found) {
-      if (!input || verb === 'board' || verb === 'status') return success('当前会话没有 Whale Pod。\n' + help)
-      throw new Error('请先使用 /swarm <任务>。')
+      if (!input || verb === 'board' || verb === 'status') return success('当前会话还没有启动鲸群。\n' + help)
+      throw new Error('请先发送 /swarm <任务> 开启鲸群协作。')
     }
     const { root, board } = found
     if (verb === 'board' || !input || (verb === 'status' && !tail)) {
@@ -87,37 +91,37 @@ export async function command(rt, getConfig, { agent, rawInput, attachments, sig
       return success(`Whale Pod [${board.id}]\n${snapshot}`)
     }
     if (verb === 'status') throw new Error('用法 /swarm status')
-    if (root !== agent) throw new Error('请在协调者会话中操作。')
-    if (board.phase !== 'active') throw new Error('本轮已结束。可以通过 /swarm <任务> 开始新一轮。')
+    if (root !== agent) throw new Error('请在协调者主会话中操作。')
+    if (board.phase !== 'active') throw new Error('本轮协作已结束，可用 /swarm <任务> 开启新一轮。')
     if (verb === 'post') {
       const post = message(board, 'user', nonblank(tail, 'message'))
       await rt.publish(root, board.id, post)
-      return success('已发布 #' + (board.posts.length + 1))
+      return success('已发布到讨论板 #' + (board.posts.length + 1))
     }
     if (verb === 'stop') {
       if (tail) throw new Error('用法 /swarm stop')
       rt.close(root, board, { phase: 'stopped', posts: [note('user', [], 'finish', '用户停止了本轮 Whale Pod。')] })
       if (root.status === 'running') root.cancel({ kind: 'user' })
-      return success('本轮 Whale Pod 已停止。')
+      return success('本轮鲸群协作已停止。')
     }
     const target = /^@([a-z][a-z0-9-]*)(?:\s+([\s\S]+))?$/.exec(tail)
     if (!target) throw new Error(help)
     const [, alias, rest = ''] = target
     if (verb === 'revise') {
       await rt.publish(root, board.id, revise(board, 'user', byName(board, alias), rest))
-      return success('已更新 @' + alias + ' 的简报，本次交付将重新验收。')
+      return success('已更新 @' + alias + ' 的任务说明，后续报告将重新验收。')
     }
     if (verb === 'tell') {
       const m = byName(board, alias)
       if (!['worker', 'verifier'].includes(m.role) || !m.started || m.state === 'killed')
-        throw new Error('请选择已启动且尚未移除的成员。')
+        throw new Error('请选择已启动且未退出的成员。')
       const text = nonblank(rest, 'message')
       await rt.promptMember(root, m, text, signal)
-      return success('已发送到 @' + alias + ' 的子会话。')
+      return success('已私信发送给 @' + alias + '。')
     }
     if (verb === 'model') {
       const pair = /^(\S+)\s+(\S+)$/.exec(rest)
-      if (!pair) throw new Error('用法 /swarm model @成员 提供商 模型')
+      if (!pair) throw new Error('用法 /swarm model @成员 服务商 模型')
       await switchModel(rt, root, board, alias, { provider: pair[1], model: pair[2] }, signal, true)
       return success('已更新 @' + alias + ' 的模型。')
     }
@@ -149,8 +153,8 @@ export async function apply(ctx, config) {
   ctx.effect(() => () => { auto.dispose(); return rt.dispose() }, 'agy-swarm:runtime')
   registerSwarmTools(ctx, rt, { mode, auto })
   ctx.commands.register({ name: 'swarm', definitionId: 'dsh-agy-swarm',
-    description: '并行分工、共享消息板和独立验证',
-    input: { hint: '<任务> | board | status | post | tell | revise | model | remove | stop', attachments: true },
+    description: '开启鲸群协作，或在讨论板查看进度、发言与调整成员',
+    input: { hint: '<任务> | start | board | status | post | tell | revise | model | remove | stop', attachments: true },
     handler: invocation => command(rt, () => currentConfig, invocation),
   })
   const global = { global: true }

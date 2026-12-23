@@ -76,7 +76,7 @@ export function registerSwarmTools(ctx, rt, { mode, auto } = {}) {
       verifier_route: { ...route, description: 'Optional DSH provider/model for the independent verifier. It must be one of the routes DSH authorizes for child agents (DSH Settings → 允许 Agent 为子智能体选择模型); call list_subagent_models to list them. Omit to use the configured child default or inherit the coordinator.' },
       verifier_display_name: string('Optional human label for the auto-assigned verifier, e.g. 体验验收. Defaults to "验收 · <first worker label>". Does not affect @mentions.'),
       verify: { type: 'string', enum: ['auto', 'self', 'separate'],
-        description: 'Who verifies. auto (default) assigns an independent verifier only from three workers up, and otherwise has the coordinator review the report itself; self always has the coordinator review and saves a whole agent; separate always assigns one independent verifier per four workers.' },
+        description: 'Who verifies. auto (default) and separate assign one independent verifier per group of up to four workers; self lets the coordinator review reports directly without spawning a verifier.' },
       no_repo_reason: string('Required when the session working directory is not a git repository: why this round needs no version control. Recorded on the board.'),
     }, async (args, { root, board }, signal) => {
       if (args.workers.some(w => w.isolated) && !ctx.tools.get('enter_worktree', root)) {

@@ -89,7 +89,7 @@ test('graph review legend is bilingual, business-colored and leaves waiting and 
   assert.ok(source.includes("h(`span`, { className: `review` }, `---→ ${t(`graph.legend.review`)}`)"))
   assert.ok(source.includes("h(`span`, { className: `waiting` }, `---→ ${t(`graph.legend.waiting`)}`)"))
   assert.ok(source.includes('.agy-legend-line.is-waiting{border-top-style:dashed}'))
-  assert.ok(source.includes("'graph.hint': `连线表示通信和验收关系；选择成员节点可筛选其通信。`"))
+  assert.ok(source.includes("'graph.hint': `连线表示消息互动与验收关系；点击成员可查看其消息。`"))
 })
 
 test('Remote descriptors match the Host endpoints and avoid Cordis lifecycle names', () => {

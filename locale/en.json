@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Whale Pod: named parallel workers on a shared board",
-    "description": "The coordinator assigns self-contained briefs with swarm_assign, workers post reports and reviews on the board, and an @mention wakes one specific member. Open the Whale Pod tab on a session for the graph, members and messages, and the Whale Pod section in Settings for staffing rules and team templates. A request that matches a rule now proposes a roster instead of staffing it, and questions or one-word confirmations never open a round. Worker reports are batched: the coordinator wakes about five seconds after the last report. Limits: a round that changes files needs a git repository, and every worker route must be authorized in DSH's subagent model settings; blocked models never route.",
+    "title": "Whale Pod",
+    "description": "A coordinator splits the goal, parallel workers deliver reports, and an independent verifier checks them before wrap-up. Start with /swarm <task> or enable Whale Pod cooperation in the model menu; inspect progress and the board in the session Whale Pod tab, and configure teams in Settings → Whale Pod. File edits require a Git repository, and explicit member models must be authorized in DSH Subagent settings.",
     "detail": "docs/DETAIL.md"
   }
 }

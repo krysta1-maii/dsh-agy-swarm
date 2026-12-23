@@ -1,52 +1,56 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" role="img" aria-label="One coordinator assigns briefs to three named workers; their reports merge into a single delivery back to the coordinator.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 300" width="640" height="300" fill="none" role="img" aria-label="A coordinator assigns tasks to parallel workers on a shared board, and an independent verifier checks their reports before final delivery.">
   <defs>
-    <linearGradient id="dpHub" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2f6fed"/>
-      <stop offset="1" stop-color="#18b3a4"/>
+    <linearGradient id="dpBlue" x1="56" y1="54" x2="360" y2="246" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67C7FE"/>
+      <stop offset="1" stop-color="#4A65E8"/>
     </linearGradient>
-    <linearGradient id="dpNode" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2f6fed"/>
-      <stop offset="1" stop-color="#18b3a4"/>
+    <linearGradient id="dpTeal" x1="416" y1="108" x2="584" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#45E7A4"/>
+      <stop offset="1" stop-color="#05909D"/>
     </linearGradient>
-    <marker id="dpArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 L10 5 L0 10 z" fill="#2f6fed"/>
+    <marker id="dpDispatch" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#4A65E8"/>
     </marker>
-    <marker id="dpArrowBack" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 L10 5 L0 10 z" fill="#18b3a4"/>
+    <marker id="dpDeliver" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+      <path d="M1 1.5 L8.5 5 L1 8.5 Z" fill="#05909D"/>
     </marker>
   </defs>
 
-  <g fill="none" stroke="#2f6fed" stroke-width="2.4" stroke-dasharray="7 6" opacity="0.85">
-    <path d="M214 108 C 268 78 300 62 336 62" marker-end="url(#dpArrow)"/>
-    <path d="M216 150 H 334" marker-end="url(#dpArrow)"/>
-    <path d="M214 192 C 268 222 300 238 336 238" marker-end="url(#dpArrow)"/>
+  <rect x="206" y="28" width="184" height="244" rx="20" fill="#4A65E8" fill-opacity="0.06" stroke="#4A65E8" stroke-opacity="0.22" stroke-width="1.5"/>
+  <g fill="#4A65E8" fill-opacity="0.18">
+    <rect x="304" y="61" width="62" height="7" rx="3.5"/>
+    <rect x="304" y="75" width="42" height="7" rx="3.5"/>
+    <rect x="304" y="139" width="62" height="7" rx="3.5"/>
+    <rect x="304" y="153" width="48" height="7" rx="3.5"/>
+    <rect x="304" y="217" width="62" height="7" rx="3.5"/>
+    <rect x="304" y="231" width="38" height="7" rx="3.5"/>
   </g>
 
-  <g fill="none" stroke="#18b3a4" stroke-width="2.6" stroke-linecap="round" opacity="0.95">
-    <path d="M440 62 C 500 62 528 116 544 144"/>
-    <path d="M440 150 H 544"/>
-    <path d="M440 238 C 500 238 528 184 544 156"/>
+  <g stroke="#4A65E8" stroke-width="2.2" stroke-dasharray="6 5" stroke-linecap="round" opacity="0.82">
+    <path d="M130 128 C 166 96 192 72 226 72" marker-end="url(#dpDispatch)"/>
+    <path d="M136 150 H 226" marker-end="url(#dpDispatch)"/>
+    <path d="M130 172 C 166 204 192 228 226 228" marker-end="url(#dpDispatch)"/>
   </g>
-  <circle cx="546" cy="150" r="4.6" fill="#18b3a4"/>
-  <path d="M556 150 H 596" fill="none" stroke="#18b3a4" stroke-width="3.4" stroke-linecap="round" marker-end="url(#dpArrowBack)"/>
 
-  <circle cx="182" cy="150" r="46" fill="url(#dpHub)"/>
-  <circle cx="182" cy="150" r="14" fill="#fdfdff"/>
+  <g stroke="url(#dpTeal)" stroke-width="2.4" stroke-linecap="round" opacity="0.9">
+    <path d="M374 72 C 404 72 414 114 426 136"/>
+    <path d="M374 150 H 420"/>
+    <path d="M374 228 C 404 228 414 186 426 164"/>
+  </g>
+  <path d="M492 150 H 516" stroke="url(#dpTeal)" stroke-width="2.8" stroke-linecap="round" marker-end="url(#dpDeliver)"/>
 
-  <circle cx="392" cy="62" r="34" fill="url(#dpNode)" opacity="0.92"/>
-  <circle cx="392" cy="150" r="34" fill="url(#dpNode)" opacity="0.92"/>
-  <circle cx="392" cy="238" r="34" fill="url(#dpNode)" opacity="0.92"/>
-  <g fill="#fdfdff" opacity="0.9">
-    <circle cx="392" cy="55" r="6"/>
-    <circle cx="384" cy="66" r="4"/>
-    <circle cx="400" cy="67" r="4"/>
-  </g>
-  <g fill="#fdfdff" opacity="0.9">
-    <rect x="377" y="141" width="30" height="4.6" rx="2.3"/>
-    <rect x="377" y="151" width="22" height="4.6" rx="2.3"/>
-    <rect x="377" y="161" width="26" height="4.6" rx="2.3"/>
-  </g>
-  <g fill="#fdfdff" opacity="0.9">
-    <path d="M392 226 L401 236 L392 246 L383 236 Z"/>
-  </g>
+  <circle cx="94" cy="150" r="44" stroke="#4A65E8" stroke-opacity="0.22" stroke-width="1.5"/>
+  <path fill="url(#dpBlue)" fill-rule="evenodd" clip-rule="evenodd" d="M94 116a34 34 0 1 0 0 68 34 34 0 0 0 0-68Zm0 21a13 13 0 1 1 0 26 13 13 0 0 1 0-26Z"/>
+
+  <path fill="url(#dpBlue)" fill-opacity="0.92" fill-rule="evenodd" clip-rule="evenodd" d="M264 46a26 26 0 1 0 0 52 26 26 0 0 0 0-52Zm-6.5 18.5-7 7.5 7 7.5 2.4-2.2-4.9-5.3 4.9-5.3-2.4-2.2Zm13 0-2.4 2.2 4.9 5.3-4.9 5.3 2.4 2.2 7-7.5-7-7.5Z"/>
+  <path fill="url(#dpBlue)" fill-opacity="0.92" fill-rule="evenodd" clip-rule="evenodd" d="M264 124a26 26 0 1 0 0 52 26 26 0 0 0 0-52Zm-11 17.5a2 2 0 0 1 2-2h18a2 2 0 1 1 0 4h-18a2 2 0 0 1-2-2Zm0 8.5a2 2 0 0 1 2-2h12a2 2 0 1 1 0 4h-12a2 2 0 0 1-2-2Zm2 6.5a2 2 0 1 0 0 4h15a2 2 0 1 0 0-4h-15Z"/>
+  <path fill="url(#dpBlue)" fill-opacity="0.92" fill-rule="evenodd" clip-rule="evenodd" d="M264 202a26 26 0 1 0 0 52 26 26 0 0 0 0-52Zm0 15 11 11-11 11-11-11 11-11Zm0 5.2-5.8 5.8 5.8 5.8 5.8-5.8-5.8-5.8Z"/>
+
+  <path fill="url(#dpTeal)" fill-rule="evenodd" clip-rule="evenodd" d="M458 112 L486 122.5 V148.5 C486 168.5 473.8 182.8 458 188.5 C442.2 182.8 430 168.5 430 148.5 V122.5 L458 112 Z M447.8 149.2 L444.8 152.2 L454.8 162.2 L472.2 143.8 L469.1 140.8 L454.7 155.9 L447.8 149.2 Z"/>
+
+  <rect x="524" y="110" width="64" height="80" rx="14" fill="#05909D" fill-opacity="0.08" stroke="url(#dpTeal)" stroke-width="2"/>
+  <rect x="538" y="128" width="36" height="6" rx="3" fill="url(#dpTeal)"/>
+  <rect x="538" y="142" width="26" height="6" rx="3" fill="url(#dpTeal)" opacity="0.72"/>
+  <rect x="538" y="156" width="32" height="6" rx="3" fill="url(#dpTeal)" opacity="0.72"/>
+  <circle cx="570" cy="174" r="5" fill="url(#dpTeal)"/>
 </svg>
