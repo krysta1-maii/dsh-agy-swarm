@@ -1,4 +1,4 @@
-![Un coordinador asigna tareas por rol a ejecutores en paralelo sobre un tablón compartido, con verificación independiente antes de la entrega final.](preview.svg)
+![Subagentes con avatares de personajes, modelos y esfuerzo de razonamiento por rol, junto con gestión visual de tareas y tablón de debate.](preview.svg)
 
 ### 1. Dos formas de empezar
 

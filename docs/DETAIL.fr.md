@@ -1,4 +1,4 @@
-![Un coordinateur répartit les missions par rôle entre des exécutants parallèles sur un tableau partagé, avec vérification indépendante avant la synthèse finale.](preview.svg)
+![Sous-agents avec avatars de personnages, modèles et effort de raisonnement par rôle, accompagnés d’une gestion visuelle des tâches et d’un tableau de discussion.](preview.svg)
 
 ### 1. Deux façons de démarrer
 

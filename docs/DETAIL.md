@@ -1,4 +1,4 @@
-![A coordinator dispatches role-specific tasks to parallel workers on a shared board, with independent verification before final delivery.](preview.svg)
+![Role-specific subagents with character avatars, per-role models and reasoning effort, and a visual task and discussion board.](preview.svg)
 
 ### 1. Two ways to start
 

@@ -12,6 +12,8 @@ const ICON_MAX = 256 * 1024
 const DETAIL_MAX = 1024 * 1024
 const IMAGE_MAX = 5 * 1024 * 1024
 const FORBIDDEN = /<(script|style|animate|animateTransform|animateMotion|set|image|foreignObject|text|tspan)\b/i
+const DETAIL_FORBIDDEN = /<(script|style|animate|animateTransform|animateMotion|set|foreignObject|text|tspan)\b/i
+const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/
 const EVENT_ATTR = /\son[a-z]+\s*=/i
 
 const problems = []
@@ -90,9 +92,14 @@ for (const path of locales) {
       if (!new Set(manifest?.files ?? []).has(relative)) fail(`package.json: files is missing "${relative}"`)
       const svg = readFileSync(target, 'utf8')
       if (!/width="640"/.test(svg) || !/height="300"/.test(svg)) fail(`${relative}: expected width="640" height="300"`)
-      if (FORBIDDEN.test(svg)) fail(`${relative}: contains a forbidden element (${FORBIDDEN.exec(svg)?.[1]})`)
+      if (DETAIL_FORBIDDEN.test(svg)) fail(`${relative}: contains a forbidden element (${DETAIL_FORBIDDEN.exec(svg)?.[1]})`)
       if (EVENT_ATTR.test(svg)) fail(`${relative}: contains an event handler attribute`)
+      if (/xlink:href\s*=/i.test(svg)) fail(`${relative}: uses deprecated xlink:href instead of href`)
       if (/url\((?!#)/.test(svg)) fail(`${relative}: references a non-local resource`)
+      for (const tag of svg.match(/<image\b[^>]*>/gi) ?? []) {
+        const href = /\shref="([^"]*)"/i.exec(tag)?.[1] ?? ''
+        if (!DATA_IMAGE.test(href)) fail(`${relative}: <image> must embed a base64 PNG/JPEG/WebP data URL`)
+      }
     }
   }
 }

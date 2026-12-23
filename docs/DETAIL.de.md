@@ -1,4 +1,4 @@
-![Ein Koordinator verteilt rollenspezifische Aufgaben an parallele Bearbeiter auf einem gemeinsamen Board, mit unabhängiger Abnahme vor der Zusammenfassung.](preview.svg)
+![Subagenten mit Charakter-Avataren, rollenspezifischen Modellen und Denkaufwand sowie visueller Aufgabenverwaltung und Diskussionsboard.](preview.svg)
 
 ### 1. Zwei Startmöglichkeiten
 

@@ -1,4 +1,4 @@
-![Um coordenador distribui tarefas por função para executores paralelos em um mural compartilhado, com verificação independente antes da entrega final.](preview.svg)
+![Subagentes com avatares de personagens, modelos e esforço de raciocínio por função, além de gestão visual de tarefas e mural de discussão.](preview.svg)
 
 ### 1. Duas formas de iniciar
 
